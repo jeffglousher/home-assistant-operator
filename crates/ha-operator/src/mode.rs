@@ -1,18 +1,18 @@
-//! MCP tool visibility modes — tools appear/disappear by operational context.
+//! MCP execution modes and minimum tool access levels.
 
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Mode {
-    /// Read-only observe + meta (safest default).
+    /// Observation tools, shared action tools, and metadata.
     #[default]
     Observe,
-    /// Observe + config change / validate / reload (no DEST).
+    /// Observation tools plus configuration validation and changes.
     Config,
-    /// Config + registries, flows, lovelace, blueprints, SSH RO.
+    /// Config tools plus integration flows, dashboards, blueprints, and SSH diagnostics.
     Admin,
-    /// Admin + DEST (restart, backups restore, host update, auth mutate).
+    /// Admin tools plus Core restart and destructive Supervisor commands.
     Dest,
 }
 
@@ -39,16 +39,16 @@ impl Mode {
     pub fn description(self) -> &'static str {
         match self {
             Self::Observe => {
-                "Read-only: live GET, logs, and remote directory listings."
+                "Read live state, logs, and remote directory contents."
             }
             Self::Config => {
-                "Config edits: sync, push, deploy, check_config, template, reload, and validate."
+                "Sync the mirror, deploy files, validate configuration, render templates, and reload."
             }
             Self::Admin => {
-                "Admin: registries, config entries/flows, lovelace, blueprints, and SSH diagnostics."
+                "Manage registries, integrations, dashboards and blueprints, or run SSH diagnostics."
             }
             Self::Dest => {
-                "Destructive: restart, SSH DEST, backup restore, auth mutate, registry deletes. Requires HA_ALLOW_DESTRUCTIVE=1 + confirm."
+                "Restart Core, run destructive Supervisor commands, or use raw REST writes, service calls, or WebSocket commands."
             }
         }
     }
@@ -77,7 +77,7 @@ impl Mode {
         self.rank() >= Self::required_for(tool).rank()
     }
 
-    pub fn rank(self) -> u8 {
+    pub(crate) fn rank(self) -> u8 {
         match self {
             Self::Observe => 0,
             Self::Config => 1,
@@ -115,7 +115,6 @@ static OBSERVE_TOOLS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
         "ha_ls_config",
         "ha_system_log",
         "ha_supervisor_api",
-        // list/get actions; mutate still gated inside tool + DEST mode for deletes
     ])
 });
 
@@ -134,6 +133,7 @@ static CONFIG_TOOLS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
 
 static ADMIN_TOOLS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
     set(&[
+        "ha_ssh_ro",
         "ha_repairs",
         "ha_assist_expose",
         "ha_entity_registry",
@@ -142,7 +142,6 @@ static ADMIN_TOOLS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
         "ha_label_registry",
         "ha_floor_registry",
         "ha_config_entries",
-        "ha_ssh_ro",
         "ha_config_flow",
         "ha_lovelace",
         "ha_blueprints",

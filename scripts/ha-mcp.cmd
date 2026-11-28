@@ -1,12 +1,14 @@
 @echo off
-REM Cursor MCP launcher — always uses the RELEASE ha.exe build.
-REM Derive the repo root from this script so user-level mcp.json stays portable.
-cd /d "%~dp0.."
+setlocal
+rem Compatibility launcher for older client registrations.
+cd /d "%~dp0.." || exit /b 1
+set "HA_OPERATOR_ROOT=%CD%"
 set "CURSOR_HA_ROOT=%CD%"
-REM Cursor often launches MCP with a stripped PATH; OpenSSH must be visible.
-set "PATH=%SystemRoot%\System32\OpenSSH;%ProgramFiles%\Git\cmd;%ProgramFiles%\Git\usr\bin;%USERPROFILE%\.cargo\bin;%PATH%"
-if not exist "%CURSOR_HA_ROOT%\target\release\ha.exe" (
-  echo cursor-ha: missing target\release\ha.exe — run cargo xtask install-mcp 1>&2
+set "operator=%CD%\target\release\ha-operator.exe"
+if not exist "%operator%" set "operator=%CD%\target\release\ha.exe"
+if not exist "%operator%" (
+  echo HA Operator executable missing. Run cargo xtask build. 1>&2
   exit /b 1
 )
-"%CURSOR_HA_ROOT%\target\release\ha.exe" mcp
+"%operator%" mcp
+exit /b %ERRORLEVEL%

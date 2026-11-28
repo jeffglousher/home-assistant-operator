@@ -1,6 +1,6 @@
-//! Agentic Home Assistant operator CLI.
+//! Command-line tools for Home Assistant administration.
 //!
-//! On open with no subcommand, prints a machine-readable capability manifest
+//! With no subcommand, prints a machine-readable capability manifest
 //! (MCP-style tool list) to stdout so agents can discover what to call.
 
 mod api;
@@ -24,11 +24,11 @@ use std::path::PathBuf;
 
 #[derive(Debug, Parser)]
 #[command(
-    name = "ha",
-    about = "Cursor↔HA operator CLI (REST, FS, SSH, WS, validate, MCP)",
-    long_about = "Agent-first CLI. With no subcommand, prints a JSON capability \
-manifest (tools + schemas) to stdout — same discovery surface as MCP tools/list. \
-Run `ha mcp` for a full JSON-RPC MCP stdio server. DEST ops need \
+    name = "ha-operator",
+    about = "Home Assistant administration over REST, WebSocket, and SSH",
+    long_about = "With no subcommand, prints a JSON capability \
+manifest with CLI commands and tool schemas. \
+Run `ha-operator mcp` to serve MCP over stdio. Destructive operations require \
 HA_ALLOW_DESTRUCTIVE=1 and --confirm. See docs/PLAYBOOKS.md.",
     version,
     disable_help_subcommand = true
@@ -79,7 +79,7 @@ enum Command {
         ssh_host: String,
     },
 
-    /// Copy a local file or directory contents to /config/<remote> over SSH.
+    /// Push a local file/dir to /config/<remote> via SCP.
     Push {
         local: PathBuf,
         /// Path relative to /config.
@@ -217,9 +217,7 @@ enum ApiCmd {
 #[derive(Debug, Subcommand)]
 enum ReloadCmd {
     All,
-    Domain {
-        domain: String,
-    },
+    Domain { domain: String },
     #[command(name = "core-config")]
     CoreConfig,
     Automations,
@@ -228,9 +226,7 @@ enum ReloadCmd {
     Groups,
     Template,
     #[command(name = "config-entry")]
-    ConfigEntry {
-        entry_id: String,
-    },
+    ConfigEntry { entry_id: String },
 }
 
 #[derive(Debug, Subcommand)]
@@ -435,7 +431,9 @@ enum WsCmd {
         action: AuthCmd,
     },
     #[command(name = "supervisor-api")]
-    SupervisorApi { endpoint: String },
+    SupervisorApi {
+        endpoint: String,
+    },
     #[command(name = "assist-expose")]
     AssistExpose {
         #[command(subcommand)]
@@ -446,9 +444,7 @@ enum WsCmd {
 #[derive(Debug, Subcommand)]
 enum EntityRegCmd {
     List,
-    Get {
-        entity_id: String,
-    },
+    Get { entity_id: String },
     Update {
         entity_id: String,
         #[arg(long, default_value = "{}")]
@@ -626,12 +622,8 @@ enum LovelaceCmd {
 
 #[derive(Debug, Subcommand)]
 enum BlueprintsCmd {
-    List {
-        domain: String,
-    },
-    Import {
-        url: String,
-    },
+    List { domain: String },
+    Import { url: String },
     Save {
         domain: String,
         path: String,
@@ -794,12 +786,7 @@ fn run() -> Result<()> {
                     start,
                     entity,
                     end_time,
-                } => api::logbook(
-                    &cfg,
-                    start.as_deref(),
-                    entity.as_deref(),
-                    end_time.as_deref(),
-                )?,
+                } => api::logbook(&cfg, start.as_deref(), entity.as_deref(), end_time.as_deref())?,
             };
             print_json(&out)
         }
@@ -1032,7 +1019,9 @@ fn run_ws(action: WsCmd) -> Result<()> {
             }
         },
         WsCmd::ConfigEntries { action } => match action {
-            ConfigEntriesCmd::Get { domain } => ws::config_entries_get(&cfg, domain.as_deref())?,
+            ConfigEntriesCmd::Get { domain } => {
+                ws::config_entries_get(&cfg, domain.as_deref())?
+            }
             ConfigEntriesCmd::GetSingle { entry_id } => {
                 ws::config_entries_get_single(&cfg, &entry_id)?
             }

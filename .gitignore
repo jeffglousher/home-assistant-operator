@@ -1,9 +1,48 @@
-/.env
-/.env.*
-!/.env.example
-/target/
-/ha-config-mirror/
-/config-mirror/
-/secrets/
-*.key
+# Secrets
+.env
+.env.*
+!.env.example
+secrets/
 *.pem
+*.key
+id_rsa*
+id_ed25519*
+
+# Rust
+/target/
+/target-mcp/
+**/*.rs.bk
+
+# Python (legacy — helpers are Rust now)
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Local mirrors of HA config (if used)
+ha-config-mirror/
+config-mirror/
+ha-config-staging/
+tmp-*.json
+.tmp-pillow/
+.tmp-plans/
+.tmp-pyyaml/
+/.tmp-*/
+
+# Populated per-machine MCP configuration
+/.cursor/mcp.json
+/.codex/config.toml
+
+# Local dashboard helpers (tracked copies are unaffected)
+/scripts/_save_*_dash.py
+/scripts/group_ha_ui.py

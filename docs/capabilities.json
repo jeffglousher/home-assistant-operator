@@ -1,0 +1,1286 @@
+{
+  "cli": {
+    "api": "ha-operator api get|ping|post|call-service|states|check-config|template|error-log|history|logbook",
+    "capabilities": "ha-operator capabilities",
+    "deploy": "ha-operator deploy component|hacs SRC DOMAIN",
+    "ls_config": "ha-operator ls-config [RELPATH]",
+    "mcp": "ha-operator mcp",
+    "push": "ha-operator push LOCAL REMOTE [--dry-run] [--force --confirm]",
+    "reload": "ha-operator reload all|domain|core-config|automations|scripts|scenes|groups|template|config-entry",
+    "restart": "ha-operator restart --confirm",
+    "ssh": "ha-operator ssh core-info|core-logs|core-check|core-restart|…|addons|backups-*|host-*|os-update",
+    "sync": "ha-operator sync [--mirror PATH]",
+    "validate": "ha-operator validate [--apply none|reload|restart] [--confirm]",
+    "ws": "ha-operator ws send|entity-registry|device-registry|area-registry|…|assist-expose"
+  },
+  "description": "Home Assistant administration over REST, WebSocket, and SSH",
+  "instructions": "Use ha-operator --help for the CLI or ha-operator mcp for stdio. This manifest describes all tools. Installed MCP connections list tools by mode and HA_MCP_MAX_MODE.",
+  "name": "ha-operator",
+  "protocol": "cursor-ha/v1",
+  "tools": [
+    {
+      "cli": "ha-operator api get [paths...]",
+      "description": "GET one or more Home Assistant REST paths using HA_URL/HA_TOKEN from .env",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "paths": {
+            "default": [
+              "/api/",
+              "/api/config"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "name": "ha_api_get",
+      "requiredMode": "observe"
+    },
+    {
+      "cli": "ha-operator api ping",
+      "description": "Check Home Assistant connectivity and authentication with GET /api/.",
+      "inputSchema": {
+        "properties": {},
+        "type": "object"
+      },
+      "name": "ha_api_ping",
+      "requiredMode": "observe"
+    },
+    {
+      "cli": "ha-operator api post PATH [--body JSON|--body-file PATH] --confirm",
+      "description": "POST JSON to a Home Assistant REST path. Requires dest mode, HA_ALLOW_DESTRUCTIVE=1, and confirm: true.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "body": {
+            "description": "JSON object string (optional).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "name": "ha_api_post",
+      "requiredMode": "dest"
+    },
+    {
+      "cli": "ha-operator ws area-registry …",
+      "description": "Manage areas in the Home Assistant registry. action=list|create|update|delete",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "action": {
+            "description": "list | get | update | remove | create | delete (subset per registry)",
+            "type": "string"
+          },
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updates": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
+      "name": "ha_area_registry",
+      "requiredMode": "admin"
+    },
+    {
+      "cli": "ha-operator ws assist-expose …",
+      "description": "List or change which entities an assistant can access. action=list|set. See docs/PLAYBOOKS.md if the API is unavailable.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "action": {
+            "description": "list | set",
+            "type": "string"
+          },
+          "assistants": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "entity_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "should_expose": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
+      "name": "ha_assist_expose",
+      "requiredMode": "admin"
+    },
+    {
+      "cli": "ha-operator ws auth …",
+      "description": "Manage Home Assistant users. action=list|create|delete|change_password. Changes require destructive authorization and confirmation.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "action": {
+            "description": "list | create | delete | change_password",
+            "type": "string"
+          },
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "extras": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "user_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
+      "name": "ha_auth",
+      "requiredMode": "admin"
+    },
+    {
+      "cli": "ha-operator ws blueprints …",
+      "description": "Manage Home Assistant blueprints. action=list|import|save|delete. Saving or deleting requires destructive authorization and confirmation.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "action": {
+            "description": "list | import | save | delete",
+            "type": "string"
+          },
+          "allow_override": {
+            "default": false,
+            "type": "boolean"
+          },
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "domain": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "yaml": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
+      "name": "ha_blueprints",
+      "requiredMode": "admin"
+    },
+    {
+      "cli": "ha-operator api call-service DOMAIN SERVICE [--data JSON|--data-file PATH] --confirm",
+      "description": "Call a Home Assistant service with an optional JSON payload. Requires dest mode, HA_ALLOW_DESTRUCTIVE=1, and confirm: true.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "data": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "domain": {
+            "type": "string"
+          },
+          "service": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain",
+          "service"
+        ],
+        "type": "object"
+      },
+      "name": "ha_call_service",
+      "requiredMode": "dest"
+    },
+    {
+      "cli": "ha-operator api check-config",
+      "description": "Validate the YAML on disk and return the validation result without reloading Home Assistant.",
+      "inputSchema": {
+        "properties": {},
+        "type": "object"
+      },
+      "name": "ha_check_config",
+      "requiredMode": "config"
+    },
+    {
+      "cli": "ha-operator ws config-entries …",
+      "description": "Inspect or change integration entries. action=get|get_single|update|disable. Disabling requires destructive authorization and confirmation.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "action": {
+            "description": "get | get_single | update | disable",
+            "type": "string"
+          },
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "disabled_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "domain": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "entry_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updates": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
+      "name": "ha_config_entries",
+      "requiredMode": "admin"
+    },
+    {
+      "cli": "ha-operator ws config-flow …",
+      "description": "Inspect, start, or advance an integration setup flow. action=progress|create|step",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "action": {
+            "description": "progress | create | step",
+            "type": "string"
+          },
+          "data": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "extras": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "flow_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "handler": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
+      "name": "ha_config_flow",
+      "requiredMode": "admin"
+    },
+    {
+      "cli": "ha-operator deploy component SRC DOMAIN",
+      "description": "Upload a custom component to custom_components/<domain>. Use dry_run to preview. Returns a job unless wait is true. See the deploy_component prompt for validation.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "dry_run": {
+            "default": false,
+            "type": "boolean"
+          },
+          "force": {
+            "default": false,
+            "type": "boolean"
+          },
+          "src": {
+            "type": "string"
+          },
+          "ssh_host": {
+            "default": "ha",
+            "type": "string"
+          },
+          "wait": {
+            "default": false,
+            "description": "When false (default), enqueue as a background job and return `{job_id,status,done,result}` immediately.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "src",
+          "domain"
+        ],
+        "type": "object"
+      },
+      "name": "ha_deploy_component",
+      "requiredMode": "config"
+    },
+    {
+      "cli": "ha-operator deploy hacs SRC DOMAIN",
+      "description": "Upload an integration from a local checkout to custom_components/<domain> over SSH. Returns a job unless wait is true.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "dry_run": {
+            "default": false,
+            "type": "boolean"
+          },
+          "force": {
+            "default": false,
+            "type": "boolean"
+          },
+          "src": {
+            "type": "string"
+          },
+          "ssh_host": {
+            "default": "ha",
+            "type": "string"
+          },
+          "wait": {
+            "default": false,
+            "description": "When false (default), enqueue as a background job and return `{job_id,status,done,result}` immediately.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "src",
+          "domain"
+        ],
+        "type": "object"
+      },
+      "name": "ha_deploy_hacs",
+      "requiredMode": "config"
+    },
+    {
+      "cli": "ha-operator ws device-registry …",
+      "description": "List, update, or remove devices in the device registry. Removal requires destructive authorization and confirmation.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "action": {
+            "description": "list | get | update | remove | create | delete (subset per registry)",
+            "type": "string"
+          },
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updates": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
+      "name": "ha_device_registry",
+      "requiredMode": "admin"
+    },
+    {
+      "cli": "ha-operator ws entity-registry …",
+      "description": "List, look up, update, or remove entities in the entity registry. Removal requires destructive authorization and confirmation.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "action": {
+            "description": "list | get | update | remove | create | delete (subset per registry)",
+            "type": "string"
+          },
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updates": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
+      "name": "ha_entity_registry",
+      "requiredMode": "admin"
+    },
+    {
+      "cli": "ha-operator api error-log",
+      "description": "Read the Home Assistant Core error log.",
+      "inputSchema": {
+        "properties": {},
+        "type": "object"
+      },
+      "name": "ha_error_log",
+      "requiredMode": "observe"
+    },
+    {
+      "cli": "ha-operator ws floor-registry …",
+      "description": "Manage floors in the Home Assistant registry. action=list|create|update|delete",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "action": {
+            "description": "list | get | update | remove | create | delete (subset per registry)",
+            "type": "string"
+          },
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updates": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
+      "name": "ha_floor_registry",
+      "requiredMode": "admin"
+    },
+    {
+      "cli": "ha-operator api history",
+      "description": "Read entity state history for a time range.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "end_time": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "filter_entity_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "minimal_response": {
+            "default": false,
+            "type": "boolean"
+          },
+          "significant_changes_only": {
+            "default": false,
+            "type": "boolean"
+          },
+          "start": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "ha_history",
+      "requiredMode": "observe"
+    },
+    {
+      "description": "Block until a background job is done/error or timeout_ms elapses. Defaults: timeout_ms=120000, poll_ms=500. Returns {job_id,status,done,result,error}.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "job_id": {
+            "type": "string"
+          },
+          "poll_ms": {
+            "default": 500,
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "timeout_ms": {
+            "default": 120000,
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "type": "object"
+      },
+      "name": "ha_job_await",
+      "requiredMode": "observe"
+    },
+    {
+      "description": "List in-process background jobs (newest first). Each entry: {job_id,status,done,result,error}.",
+      "inputSchema": {
+        "properties": {},
+        "type": "object"
+      },
+      "name": "ha_job_list",
+      "requiredMode": "observe"
+    },
+    {
+      "description": "Get status of a background job started by a long tool with wait=false. Returns {job_id,status,done,result,error}.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "job_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "type": "object"
+      },
+      "name": "ha_job_status",
+      "requiredMode": "observe"
+    },
+    {
+      "cli": "ha-operator ws label-registry …",
+      "description": "Manage labels in the Home Assistant registry. action=list|create|update|delete",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "action": {
+            "description": "list | get | update | remove | create | delete (subset per registry)",
+            "type": "string"
+          },
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updates": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
+      "name": "ha_label_registry",
+      "requiredMode": "admin"
+    },
+    {
+      "cli": "ha-operator api logbook",
+      "description": "Read logbook entries for a time range.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "end_time": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "entity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "start": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "ha_logbook",
+      "requiredMode": "observe"
+    },
+    {
+      "cli": "ha-operator ws lovelace dashboards|dashboards-create|config-get|config-save|resources",
+      "description": "List or manage Lovelace dashboards, configuration, and resources. action=dashboards|dashboards_create|config_get|config_save|resources",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "action": {
+            "description": "dashboards | dashboards_create | config_get | config_save | resources",
+            "type": "string"
+          },
+          "config": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "require_admin": {
+            "default": false,
+            "type": "boolean"
+          },
+          "show_in_sidebar": {
+            "default": true,
+            "type": "boolean"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url_path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
+      "name": "ha_lovelace",
+      "requiredMode": "admin"
+    },
+    {
+      "cli": "ha-operator ls-config",
+      "description": "Read-only list of a path under remote /config via SSH",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "path": {
+            "default": ".",
+            "type": "string"
+          },
+          "ssh_host": {
+            "default": "ha",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "ha_ls_config",
+      "requiredMode": "observe"
+    },
+    {
+      "cli": "ha-operator push LOCAL REMOTE",
+      "description": "Upload a local file or the contents of a directory under /config over SSH. Use dry_run to preview. Protected paths require force, dest mode, HA_ALLOW_DESTRUCTIVE=1, and confirmation. Returns a job unless wait is true.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "dry_run": {
+            "default": false,
+            "type": "boolean"
+          },
+          "force": {
+            "default": false,
+            "type": "boolean"
+          },
+          "local": {
+            "type": "string"
+          },
+          "remote": {
+            "type": "string"
+          },
+          "ssh_host": {
+            "default": "ha",
+            "type": "string"
+          },
+          "wait": {
+            "default": false,
+            "description": "When false (default), enqueue as a background job and return `{job_id,status,done,result}` immediately.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "local",
+          "remote"
+        ],
+        "type": "object"
+      },
+      "name": "ha_push_path",
+      "requiredMode": "config"
+    },
+    {
+      "cli": "ha-operator reload …",
+      "description": "Reload configuration or a specific integration entry. mode=all|domain|core_config|automations|scripts|scenes|groups|template|config_entry",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "domain": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "entry_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mode": {
+            "description": "all | domain | core_config | automations | scripts | scenes | groups | template | config_entry",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "type": "object"
+      },
+      "name": "ha_reload",
+      "requiredMode": "config"
+    },
+    {
+      "cli": "ha-operator ws repairs …",
+      "description": "List or ignore Repairs issues. Ignoring requires destructive authorization and confirmation.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "action": {
+            "description": "list | ignore",
+            "type": "string"
+          },
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "domain": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "issue_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
+      "name": "ha_repairs",
+      "requiredMode": "admin"
+    },
+    {
+      "cli": "ha-operator restart --confirm",
+      "description": "Restart Home Assistant Core. Requires dest mode, HA_ALLOW_DESTRUCTIVE=1, and confirm: true. Returns a job unless wait is true.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "wait": {
+            "default": false,
+            "description": "When false (default), enqueue as a background job and return `{job_id,status,done,result}` immediately.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "name": "ha_restart",
+      "requiredMode": "dest"
+    },
+    {
+      "description": "Select the execution mode for this session: observe, config, admin, or dest. Sessions start in observe.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "mode": {
+            "description": "observe | config | admin | dest",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "type": "object"
+      },
+      "name": "ha_set_mode",
+      "requiredMode": "observe"
+    },
+    {
+      "cli": "ha-operator ssh core-restart --confirm|…",
+      "description": "Run an allowlisted destructive Supervisor command over SSH. Requires dest mode, HA_ALLOW_DESTRUCTIVE=1, and confirm: true. Returns a job unless wait is true.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "action": {
+            "description": "core_restart | core_update | host_reboot | os_update | backups_new | backups_restore |\naddons_start|stop|restart|update|install|uninstall",
+            "type": "string"
+          },
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ssh_host": {
+            "default": "ha",
+            "type": "string"
+          },
+          "wait": {
+            "default": false,
+            "description": "When false (default), enqueue as a background job and return `{job_id,status,done,result}` immediately.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
+      "name": "ha_ssh_dest",
+      "requiredMode": "dest"
+    },
+    {
+      "cli": "ha-operator ssh core-info|…",
+      "description": "Read Supervisor information over SSH. action=core_info|core_logs|core_check|host_info|addons_list|addons_info|backups_list",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "action": {
+            "description": "core_info | core_logs | core_check | host_info | addons_list | addons_info | backups_list",
+            "type": "string"
+          },
+          "lines": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ssh_host": {
+            "default": "ha",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
+      "name": "ha_ssh_ro",
+      "requiredMode": "admin"
+    },
+    {
+      "cli": "ha-operator api states [--prefix] [--domain] [--contains] [--limit]",
+      "description": "Compact GET /api/states (entity_id, state, name). Filter with prefix/domain/contains. Default limit 200. Prefer this over ha_api_get /api/states.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "contains": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "domain": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "default": 200,
+            "description": "Max rows (0 = unlimited). Default 200.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "prefix": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "ha_states",
+      "requiredMode": "observe"
+    },
+    {
+      "cli": "ha-operator ws supervisor-api /core/info",
+      "description": "Read a Supervisor API path through Home Assistant's WebSocket proxy. The endpoint must start with /.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "endpoint": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "type": "object"
+      },
+      "name": "ha_supervisor_api",
+      "requiredMode": "observe"
+    },
+    {
+      "cli": "ha-operator sync",
+      "description": "Download /config over SSH into the local operator's configured mirror. Returns a job unless wait is true.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "ssh_host": {
+            "default": "ha",
+            "type": "string"
+          },
+          "wait": {
+            "default": false,
+            "description": "When false (default), enqueue as a background job and return `{job_id,status,done,result}` immediately.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "name": "ha_sync_config",
+      "requiredMode": "config"
+    },
+    {
+      "cli": "ha-operator ws system-log",
+      "description": "Read Home Assistant's structured system log over WebSocket.",
+      "inputSchema": {
+        "properties": {},
+        "type": "object"
+      },
+      "name": "ha_system_log",
+      "requiredMode": "observe"
+    },
+    {
+      "cli": "ha-operator api template TEMPLATE",
+      "description": "Render a Jinja template using Home Assistant's current state.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "template": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "template"
+        ],
+        "type": "object"
+      },
+      "name": "ha_template",
+      "requiredMode": "config"
+    },
+    {
+      "cli": "ha-operator validate [--apply none|reload|restart]",
+      "description": "Optionally upload files, validate the YAML, then reload or restart only as requested. Restart requires dest mode and destructive confirmation. A dry run skips applying changes. Returns a job unless wait is true.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "apply": {
+            "default": "reload",
+            "type": "string"
+          },
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "poll_interval_ms": {
+            "default": 2000,
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "poll_secs": {
+            "default": 60,
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "push_dry_run": {
+            "default": false,
+            "type": "boolean"
+          },
+          "push_force": {
+            "default": false,
+            "type": "boolean"
+          },
+          "push_local": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "push_remote": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ssh_host": {
+            "default": "ha",
+            "type": "string"
+          },
+          "wait": {
+            "default": false,
+            "description": "When false (default), enqueue as a background job and return `{job_id,status,done,result}` immediately.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "name": "ha_validate",
+      "requiredMode": "config"
+    },
+    {
+      "cli": "ha-operator ws send TYPE [--fields JSON|--fields-file PATH] --confirm",
+      "description": "Send a raw Home Assistant WebSocket command. Requires dest mode, HA_ALLOW_DESTRUCTIVE=1, and confirm: true. Prefer a dedicated tool for supported operations.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "fields": {
+            "default": "{}",
+            "type": "string"
+          },
+          "typ": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "typ"
+        ],
+        "type": "object"
+      },
+      "name": "ha_ws_send",
+      "requiredMode": "dest"
+    }
+  ],
+  "version": "0.2.0"
+}

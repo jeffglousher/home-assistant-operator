@@ -1,4 +1,4 @@
-//! Allowlisted Supervisor `ha` CLI over SSH (Track SSH — G10a, G25–G28).
+//! Allowlisted Home Assistant Supervisor commands over SSH.
 //!
 //! Cipher / BatchMode patterns match [`crate::sync`] (duplicated; do not couple).
 //! DEST ops require [`crate::safety::require_destructive`].
@@ -11,7 +11,7 @@ use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::process::Command;
 
-/// Track marker for capability discovery / future wiring.
+/// Identify this transport in capability checks.
 pub const TRACK: &str = "ssh";
 
 // --- Read-only ----------------------------------------------------------------
@@ -71,12 +71,7 @@ pub fn core_update(cfg: &Config, ssh_host: &str, confirm: bool) -> Result<Value>
 }
 
 /// `ha backups new --raw-json` (optional name).
-pub fn backups_new(
-    cfg: &Config,
-    ssh_host: &str,
-    name: Option<&str>,
-    confirm: bool,
-) -> Result<Value> {
+pub fn backups_new(cfg: &Config, ssh_host: &str, name: Option<&str>, confirm: bool) -> Result<Value> {
     let mut args = vec!["backups".to_string(), "new".to_string()];
     if let Some(n) = name {
         assert_safe_name(n)?;
@@ -231,11 +226,7 @@ fn parse_json_or_wrap(stdout: &str, stderr: &str) -> Result<Value> {
     }
 }
 
-fn ssh_ha_output(
-    cfg: &Config,
-    ssh_host: &str,
-    remote_argv: &[&str],
-) -> Result<(String, String, bool)> {
+fn ssh_ha_output(cfg: &Config, ssh_host: &str, remote_argv: &[&str]) -> Result<(String, String, bool)> {
     let remote = remote_argv.join(" ");
     let output = ssh_cmd(cfg, ssh_host)?
         .arg(&remote)
@@ -296,11 +287,11 @@ fn assert_allowlisted(ha_args: &[&str], destructive: bool) -> Result<()> {
         ("os", "update", true) => true,
         ("backups", "new", true) => true,
         ("backups", "restore", true) if ha_args.len() >= 3 => true,
-        ("addons", "start" | "stop" | "restart" | "update" | "install" | "uninstall", true)
-            if ha_args.len() >= 3 =>
-        {
-            true
-        }
+        (
+            "addons",
+            "start" | "stop" | "restart" | "update" | "install" | "uninstall",
+            true,
+        ) if ha_args.len() >= 3 => true,
         _ => false,
     };
 
@@ -381,39 +372,33 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires an explicitly configured Home Assistant instance"]
+    #[ignore = "requires configured Home Assistant Supervisor SSH"]
     fn live_ro_when_env_set() {
         if std::env::var("HA_VALIDATE_SSH").ok().as_deref() != Some("1") {
             return;
         }
-        // Use the checkout configuration when CURSOR_HA_ROOT is set.
+        // Prefer repo .env via HA_OPERATOR_ROOT when set by validate_ssh.ps1.
         let cfg = Config::load().expect("Config::load");
-        let host = cfg.ha_ssh_host.clone().unwrap_or_else(|| "ha".to_string());
+        let host = cfg
+            .ha_ssh_host
+            .clone()
+            .unwrap_or_else(|| "ha".to_string());
         let info = core_info(&cfg, &host).expect("core_info");
         assert!(
             info.get("result").is_some() || info.get("data").is_some() || info.get("ok").is_some(),
             "{info}"
         );
         let addons = addons_list(&cfg, &host).expect("addons_list");
-        assert!(
-            addons.get("result").is_some() || addons.get("data").is_some(),
-            "{addons}"
-        );
+        assert!(addons.get("result").is_some() || addons.get("data").is_some(), "{addons}");
         let backups = backups_list(&cfg, &host).expect("backups_list");
         assert!(
             backups.get("result").is_some() || backups.get("data").is_some(),
             "{backups}"
         );
         let host_v = host_info(&cfg, &host).expect("host_info");
-        assert!(
-            host_v.get("result").is_some() || host_v.get("data").is_some(),
-            "{host_v}"
-        );
+        assert!(host_v.get("result").is_some() || host_v.get("data").is_some(), "{host_v}");
         let check = core_check(&cfg, &host).expect("core_check");
-        assert!(
-            check.get("result").is_some() || check.get("ok").is_some(),
-            "{check}"
-        );
+        assert!(check.get("result").is_some() || check.get("ok").is_some(), "{check}");
         let logs = core_logs(&cfg, &host, Some(20)).expect("core_logs");
         assert_eq!(logs.get("ok"), Some(&json!(true)));
     }

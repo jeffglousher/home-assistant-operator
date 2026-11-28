@@ -79,8 +79,7 @@ fn env_flag_truthy(key: &str) -> bool {
 
 /// Parse `.env` without escape processing so `C:\Users\...` works.
 fn load_dotenv_simple(path: &Path) -> Result<()> {
-    let text =
-        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
     for raw in text.lines() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -94,8 +93,7 @@ fn load_dotenv_simple(path: &Path) -> Result<()> {
             continue;
         }
         let mut val = val.trim().to_string();
-        if (val.starts_with('"') && val.ends_with('"'))
-            || (val.starts_with('\'') && val.ends_with('\''))
+        if (val.starts_with('"') && val.ends_with('"')) || (val.starts_with('\'') && val.ends_with('\''))
         {
             val = val[1..val.len() - 1].to_string();
         }
@@ -109,7 +107,10 @@ fn load_dotenv_simple(path: &Path) -> Result<()> {
 
 fn discover_repo_root() -> Result<PathBuf> {
     // Explicit override for MCP / agent launches (cwd may not be the repo).
-    if let Ok(root) = std::env::var("CURSOR_HA_ROOT").or_else(|_| std::env::var("HA_REPO_ROOT")) {
+    if let Some(root) = std::env::var_os("HA_OPERATOR_ROOT")
+        .or_else(|| std::env::var_os("CURSOR_HA_ROOT"))
+        .or_else(|| std::env::var_os("HA_REPO_ROOT"))
+    {
         let p = PathBuf::from(root);
         if p.is_dir() {
             return Ok(p);

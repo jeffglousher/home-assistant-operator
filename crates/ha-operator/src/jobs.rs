@@ -146,7 +146,7 @@ impl JobStore {
             .values()
             .cloned()
             .collect();
-        jobs.sort_by_key(|job| std::cmp::Reverse(job.created_unix_ms));
+        jobs.sort_by(|a, b| b.created_unix_ms.cmp(&a.created_unix_ms));
         jobs
     }
 

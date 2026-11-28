@@ -1,48 +1,73 @@
-# Home Assistant Operator
+# HA Operator
 
-A Rust CLI and local MCP server for administering a Home Assistant instance you manage.
-The CLI and MCP tools share the same REST, WebSocket, and SSH code.
+HA Operator is a desktop CLI and local MCP server for administering a Home
+Assistant instance you manage. It provides a single local entry point for
+configuration checks and deployments, dashboard and integration administration,
+and allowlisted Supervisor commands over SSH.
 
-- **HTTP and WebSocket** for status, entity state, logs, configuration checks, and administrative actions.
-- **SSH and SCP** for Supervisor commands, configuration snapshots, and reviewed file deployments.
-- **MCP over stdio** for agent clients. The server starts in observe mode, and the operator sets the highest mode the client can request.
+## Why it exists
 
-This is an independent operator tool. Home Assistant's built-in [MCP Server integration](https://www.home-assistant.io/integrations/mcp_server/) provides Assist tools through Home Assistant itself.
+I started HA Operator before I knew about the community HA-MCP project. I wanted
+to administer my Home Assistant installation from my desktop, including
+configuration files, validation, and Supervisor diagnostics. Owning the desktop
+CLI and bridge gives me a way to close gaps as I encounter them.
 
-## Build and configure
+Today I use three complementary servers in Cursor and Codex.
 
-Install stable Rust. SSH operations use OpenSSH. Directory transfers use `tar` locally and on the HA host. Build from the checkout:
+| Server ID | Use it for |
+|-----------|------------|
+| `ha-assist` | Live device context and authorized device control through Home Assistant's official Assist tools |
+| `ha-community-read` | Routine entity lookup, dashboard inspection, and automation traces through [community HA-MCP](https://github.com/homeassistant-ai/ha-mcp) in read-only mode |
+| `ha-operator` | Authorized administration, reviewed file deployment, configuration validation, Supervisor diagnostics, and fallback reads |
 
-```sh
-cargo build --locked --release -p ha-cli
-```
+HA Operator is an independent project. The two other servers are optional.
+See the [community setup and contribution notes](docs/COMMUNITY-MCP.md).
 
-Copy `.env.example` to `.env`. Set `HA_URL` and add a Home Assistant long-lived access token for the REST and WebSocket tools you intend to use. Keep that file local. The HTTP and WebSocket clients in this release use plain HTTP/WS, so run them on a trusted network or through a local tunnel.
+## Build and connect
 
-For SSH, configure a local OpenSSH alias named `ha` for a host that can run the Home Assistant Supervisor CLI. Verify the host key and test the connection yourself. The bridge requires noninteractive SSH authentication.
-
-```sh
-cargo run --locked -p ha-cli -- api ping
-cargo run --locked -p ha-cli -- api states --domain light
-cargo run --locked -p ha-cli -- ssh core-info
-```
-
-## Connect an MCP client
-
-Configure the client to launch the built `target/release/ha` binary (`ha.exe` on Windows) with the single argument `mcp`. Set `CURSOR_HA_ROOT` in the client configuration to the absolute path of this checkout so the server finds your local `.env`. Keep the token and private key out of the MCP client configuration.
-
-On Windows, `cargo xtask mcp-snippet` prints a Cursor configuration example. `cargo xtask install-mcp` builds the binary and adds or updates the user-level Cursor entry.
-
-## Access and validation
-
-Start with `HA_MCP_MAX_MODE=observe`. This gives the client read access to instance data such as entity states and logs. Increase the limit locally to `config` for file and configuration tools or `admin` for administrative tools. File tools can upload files readable by the MCP server's OS user. Use a trusted client and a token with the access you intend to delegate. The client can request a mode up to the limit you set.
-
-Raw REST POST, arbitrary service calls, raw WebSocket commands, and other high-impact operations require `HA_ALLOW_DESTRUCTIVE=1` plus `--confirm` on the CLI or `confirm: true` in MCP. For the raw MCP tools, the operator must also allow `dest` mode. A confirmation field is a request parameter. Keep destructive operations disabled unless you intend to allow them.
-
-Use a dedicated, private configuration mirror. Review the dry run before a push, inspect the resulting configuration, and reload only after validation. See [operator playbooks](docs/PLAYBOOKS.md).
+Install stable Rust. On Windows, install Visual Studio Build Tools with the
+C++ workload and build from a developer terminal. SSH and file operations
+also need OpenSSH. Directory transfers use `tar` locally and on the HA host.
 
 ```sh
-cargo test --locked --workspace
+cargo build --locked --release
 ```
 
-The normal test run excludes live tests. Select a live test by name with `-- --ignored` only after configuring a test instance.
+1. Copy `.env.example` to `.env`, set `HA_URL`, and add a Home Assistant
+   access token for the API actions the desktop needs. Keep this file local.
+2. Run `ha-operator api ping` from the checkout using the release binary.
+   If you need SSH, set up the `ha` alias and run `ha-operator ssh core-info`.
+3. Register MCP with the absolute binary path, the `mcp` argument, and
+   `HA_OPERATOR_ROOT` pointing to the checkout containing `.env`. Get the
+   client examples and smoke test from the [setup playbook](docs/PLAYBOOKS.md#mcp-and-cli-troubleshooting).
+
+The Rust transports currently use plain HTTP and WebSocket. Use a trusted
+network or a local tunnel. Check the target and its permissions before
+delegating tool access.
+
+## Capabilities and permissions
+
+Run `ha-operator --help` for CLI commands. Run `ha-operator capabilities` for
+the full machine-readable catalog. The [published JSON](docs/capabilities.json)
+contains the same catalog for this release. It uses the MCP server's tool definitions
+and includes the minimum execution mode and CLI equivalents where available.
+
+MCP starts in `observe`. `HA_MCP_MAX_MODE` defaults to `observe` and sets the
+highest mode a client can request. A desktop administrator can set it to
+`admin` in their local registration. `HA_OPERATOR_STATIC_CATALOG=1` makes
+the tools up through that limit visible at startup for catalog-caching clients.
+A call still needs the required execution mode.
+
+Raw REST writes, arbitrary service calls, raw WebSocket commands, and
+destructive Supervisor operations require `dest` mode in MCP plus
+`HA_ALLOW_DESTRUCTIVE=1` and per-call confirmation. The CLI requires the flag
+and `--confirm` for those commands. Admin mode still allows changes through
+dedicated tools. Set the ceiling for the access you intend to delegate.
+
+## Documentation
+
+- [Operator playbook](docs/PLAYBOOKS.md) for client setup, setup checks, and deployment
+- [Agent instructions](AGENTS.md) for safe tool selection and verification
+- [Operator skill](skills/home-assistant-operator/SKILL.md) for desk-side troubleshooting
+- [Architecture](docs/ARCHITECTURE.md) for transport and scope
+- [MIT license](LICENSE)

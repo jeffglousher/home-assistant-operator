@@ -1,6 +1,6 @@
 //! Home Assistant REST client (Tier B) — ureq 3.
 //!
-//! Library surface for Track REST (G06–G10b, G13a, G14, G19). CLI/MCP wiring is I1.
+//! Shared REST operations for the CLI, MCP server, and configuration validator.
 
 #![allow(dead_code)] // pub helpers consumed by I1 / validate; unused until wired
 
@@ -12,7 +12,7 @@ use std::time::Duration;
 
 const TIMEOUT_SECS: u64 = 20;
 
-fn agent() -> ureq::Agent {
+pub(crate) fn agent() -> ureq::Agent {
     let config = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(TIMEOUT_SECS)))
         // We inspect status ourselves so 4xx bodies can be included in errors.

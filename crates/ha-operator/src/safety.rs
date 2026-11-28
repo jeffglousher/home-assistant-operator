@@ -1,6 +1,6 @@
 //! Destructive-op gating, path sanity, and secret redaction.
 //!
-//! Public API is for parallel tracks / I1; keep surface stable even when unused in F0.
+//! Shared authorization and redaction helpers for CLI and MCP operations.
 
 #![allow(dead_code)]
 
@@ -68,7 +68,12 @@ pub fn assert_safe_rel_path(rel: &str) -> Result<()> {
 pub fn redact_secrets(text: &str) -> String {
     let mut out = text.to_string();
     // Bearer tokens and long hex/base64-ish blobs after common prefixes.
-    for needle in ["Bearer ", "HA_TOKEN=", "access_token=", "Authorization: "] {
+    for needle in [
+        "Bearer ",
+        "HA_TOKEN=",
+        "access_token=",
+        "Authorization: ",
+    ] {
         if let Some(idx) = out.find(needle) {
             let start = idx + needle.len();
             let end = out[start..]
@@ -114,7 +119,10 @@ mod tests {
     #[test]
     fn dest_refuses_without_env_flag() {
         let err = require_destructive(&cfg(false), true).unwrap_err();
-        assert!(err.to_string().contains("HA_ALLOW_DESTRUCTIVE"), "{err}");
+        assert!(
+            err.to_string().contains("HA_ALLOW_DESTRUCTIVE"),
+            "{err}"
+        );
     }
 
     #[test]

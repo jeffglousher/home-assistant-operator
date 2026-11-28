@@ -2,15 +2,17 @@
 
 use crate::api;
 use crate::config::Config;
+use crate::json_arg;
 use crate::jobs::{self, JobStore};
 use crate::mode::Mode;
 use crate::safety;
 use crate::ssh_ha;
 use crate::sync::{self, FsPushOpts};
-use crate::validate::{self, ValidateOpts};
+use crate::validate::{self, ApplyMode, ValidateOpts};
 use crate::ws;
 use anyhow::Result;
 use rmcp::{
+    ErrorData as McpError, RoleServer, ServerHandler, ServiceExt,
     handler::server::{
         router::{prompt::PromptRouter, tool::ToolRouter},
         wrapper::Parameters,
@@ -20,7 +22,6 @@ use rmcp::{
     service::RequestContext,
     tool, tool_handler, tool_router,
     transport::stdio,
-    ErrorData as McpError, RoleServer, ServerHandler, ServiceExt,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -56,10 +57,7 @@ fn map_err_string(e: impl std::fmt::Display) -> String {
 }
 
 fn parse_obj(raw: Option<&str>) -> Result<Value, String> {
-    match raw {
-        None | Some("") => Ok(json!({})),
-        Some(s) => serde_json::from_str(s).map_err(|e| e.to_string()),
-    }
+    json_arg::parse_obj(raw).map_err(|e| format!("{e:#}"))
 }
 
 fn default_ssh_host() -> String {
@@ -411,19 +409,30 @@ pub struct HaServer {
     prompt_router: PromptRouter<Self>,
     mode: Arc<RwLock<Mode>>,
     max_mode: Mode,
+    static_tools: bool,
     jobs: JobStore,
 }
 
 #[tool_router]
 impl HaServer {
-    pub fn new(max_mode: Mode) -> Self {
+    fn new(static_tools: bool, max_mode: Mode) -> Self {
         Self {
             tool_router: Self::tool_router(),
             prompt_router: Self::prompt_router(),
             mode: Arc::new(RwLock::new(Mode::Observe)),
             max_mode,
+            static_tools,
             jobs: JobStore::new(),
         }
+    }
+
+    fn catalog(&self, mode: Mode) -> Vec<Tool> {
+        let discovery_mode = if self.static_tools { self.max_mode } else { mode };
+        self.tool_router
+            .list_all()
+            .into_iter()
+            .filter(|tool| discovery_mode.allows(tool.name.as_ref()))
+            .collect()
     }
 
     fn run_job_or_wait(
@@ -441,10 +450,7 @@ impl HaServer {
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string();
-        match self
-            .jobs
-            .await_job(&job_id, default_job_timeout_ms(), default_job_poll_ms())
-        {
+        match self.jobs.await_job(&job_id, default_job_timeout_ms(), default_job_poll_ms()) {
             Ok(job) => {
                 if job.status == jobs::JobStatus::Error {
                     text_err(job.error.unwrap_or_else(|| "job failed".into()))
@@ -465,7 +471,7 @@ impl HaServer {
 
     #[tool(
         name = "ha_set_mode",
-        description = "Switch MCP tool visibility mode (observe|config|admin|dest). Default is observe. Mode gates which tools appear in tools/list; call before config/admin/DEST work. Notifies clients via tools/list_changed."
+        description = "Select the execution mode for this session: observe, config, admin, or dest. Sessions start in observe."
     )]
     async fn ha_set_mode(
         &self,
@@ -480,26 +486,25 @@ impl HaServer {
         };
         if mode.rank() > self.max_mode.rank() {
             return text_err(format!(
-                "operator limited MCP to {} mode",
+                "The local HA_MCP_MAX_MODE setting limits this connection to '{}'.",
                 self.max_mode.as_str()
             ));
         }
-        {
+        let changed = {
             let mut guard = self.mode.write().unwrap();
+            let changed = *guard != mode;
             *guard = mode;
+            changed
+        };
+        if changed && !self.static_tools {
+            let _ = context.peer.notify_tool_list_changed().await;
         }
-        let _ = context.peer.notify_tool_list_changed().await;
-        let tool_count = self
-            .tool_router
-            .list_all()
-            .into_iter()
-            .filter(|t| mode.allows(t.name.as_ref()))
-            .count();
         text_ok(pretty(&json!({
             "ok": true,
             "mode": mode.as_str(),
+            "max_mode": self.max_mode.as_str(),
             "description": mode.description(),
-            "tool_count": tool_count,
+            "tool_count": self.catalog(mode).len(),
             "modes": Mode::all().iter().map(|m| json!({
                 "mode": m.as_str(),
                 "description": m.description(),
@@ -547,10 +552,7 @@ impl HaServer {
         text_ok(pretty(&json!({ "ok": true, "jobs": jobs })))
     }
 
-    #[tool(
-        name = "ha_api_ping",
-        description = "Quick health check: GET /api/ on Home Assistant (always available in observe+)"
-    )]
+    #[tool(name = "ha_api_ping", description = "Check Home Assistant connectivity and authentication with GET /api/.")]
     async fn ha_api_ping(&self) -> Result<CallToolResult, McpError> {
         let cfg = cfg()?;
         match api::get_json(cfg, "/api/") {
@@ -601,7 +603,7 @@ impl HaServer {
         }
     }
 
-    #[tool(name = "ha_api_post", description = "POST JSON to an HA REST path")]
+    #[tool(name = "ha_api_post", description = "POST JSON to a Home Assistant REST path. Requires dest mode, HA_ALLOW_DESTRUCTIVE=1, and confirm: true.")]
     async fn ha_api_post(
         &self,
         Parameters(args): Parameters<ApiPostArgs>,
@@ -622,7 +624,7 @@ impl HaServer {
 
     #[tool(
         name = "ha_call_service",
-        description = "Call an arbitrary HA service POST /api/services/{domain}/{service} (G06)"
+        description = "Call a Home Assistant service with an optional JSON payload. Requires dest mode, HA_ALLOW_DESTRUCTIVE=1, and confirm: true."
     )]
     async fn ha_call_service(
         &self,
@@ -647,7 +649,7 @@ impl HaServer {
 
     #[tool(
         name = "ha_check_config",
-        description = "POST /api/config/core/check_config — validate configuration (G07)"
+        description = "Validate the YAML on disk and return the validation result without reloading Home Assistant."
     )]
     async fn ha_check_config(&self) -> Result<CallToolResult, McpError> {
         let cfg = cfg()?;
@@ -657,10 +659,7 @@ impl HaServer {
         }
     }
 
-    #[tool(
-        name = "ha_template",
-        description = "POST /api/template — render Jinja2 (G08)"
-    )]
+    #[tool(name = "ha_template", description = "Render a Jinja template using Home Assistant's current state.")]
     async fn ha_template(
         &self,
         Parameters(args): Parameters<TemplateArgs>,
@@ -674,7 +673,7 @@ impl HaServer {
 
     #[tool(
         name = "ha_reload",
-        description = "Reload YAML helpers (G09/G19). mode=all|domain|core_config|automations|scripts|scenes|groups|template|config_entry"
+        description = "Reload configuration or a specific integration entry. mode=all|domain|core_config|automations|scripts|scenes|groups|template|config_entry"
     )]
     async fn ha_reload(
         &self,
@@ -707,7 +706,7 @@ impl HaServer {
 
     #[tool(
         name = "ha_restart",
-        description = "REST homeassistant.restart — DEST mode + HA_ALLOW_DESTRUCTIVE=1 + confirm:true (G10). wait=false (default) returns job {job_id,status,done,result}; wait=true blocks."
+        description = "Restart Home Assistant Core. Requires dest mode, HA_ALLOW_DESTRUCTIVE=1, and confirm: true. Returns a job unless wait is true."
     )]
     async fn ha_restart(
         &self,
@@ -720,10 +719,7 @@ impl HaServer {
         })
     }
 
-    #[tool(
-        name = "ha_error_log",
-        description = "Fetch Core error/system logs via REST (G13a)"
-    )]
+    #[tool(name = "ha_error_log", description = "Read the Home Assistant Core error log.")]
     async fn ha_error_log(&self) -> Result<CallToolResult, McpError> {
         let cfg = cfg()?;
         match api::error_log(cfg) {
@@ -732,7 +728,7 @@ impl HaServer {
         }
     }
 
-    #[tool(name = "ha_history", description = "GET /api/history/period (G14)")]
+    #[tool(name = "ha_history", description = "Read entity state history for a time range.")]
     async fn ha_history(
         &self,
         Parameters(args): Parameters<HistoryArgs>,
@@ -759,7 +755,7 @@ impl HaServer {
         }
     }
 
-    #[tool(name = "ha_logbook", description = "GET /api/logbook (G14)")]
+    #[tool(name = "ha_logbook", description = "Read logbook entries for a time range.")]
     async fn ha_logbook(
         &self,
         Parameters(args): Parameters<LogbookArgs>,
@@ -778,7 +774,7 @@ impl HaServer {
 
     #[tool(
         name = "ha_sync_config",
-        description = "Pull HA /config into the operator-configured mirror via SSH and tar (config+). wait=false (default) returns job {job_id,status,done,result}; poll with ha_job_status/ha_job_await."
+        description = "Download /config over SSH into the local operator's configured mirror. Returns a job unless wait is true."
     )]
     async fn ha_sync_config(
         &self,
@@ -809,7 +805,7 @@ impl HaServer {
 
     #[tool(
         name = "ha_push_path",
-        description = "Copy a local file or directory contents to /config/<remote> over SSH. Protected paths require dest mode, force and confirmation. wait=false returns a job ID."
+        description = "Upload a local file or the contents of a directory under /config over SSH. Use dry_run to preview. Protected paths require force, dest mode, HA_ALLOW_DESTRUCTIVE=1, and confirmation. Returns a job unless wait is true."
     )]
     async fn ha_push_path(
         &self,
@@ -825,13 +821,14 @@ impl HaServer {
         let local = PathBuf::from(&args.local);
         let remote = args.remote;
         self.run_job_or_wait("ha_push_path", args.wait, move || {
-            sync::push_path(cfg, &ssh_host, local.as_path(), &remote, &opts).map_err(map_err_string)
+            sync::push_path(cfg, &ssh_host, local.as_path(), &remote, &opts)
+                .map_err(map_err_string)
         })
     }
 
     #[tool(
         name = "ha_deploy_component",
-        description = "Deploy a source tree to custom_components/<domain> over SSH. wait=false returns a job ID. See the deploy_component prompt."
+        description = "Upload a custom component to custom_components/<domain>. Use dry_run to preview. Returns a job unless wait is true. See the deploy_component prompt for validation."
     )]
     async fn ha_deploy_component(
         &self,
@@ -854,7 +851,7 @@ impl HaServer {
 
     #[tool(
         name = "ha_deploy_hacs",
-        description = "Deploy a locally checked-out HACS integration to custom_components/<domain> over SSH. wait=false returns a job ID."
+        description = "Upload an integration from a local checkout to custom_components/<domain> over SSH. Returns a job unless wait is true."
     )]
     async fn ha_deploy_hacs(
         &self,
@@ -877,7 +874,7 @@ impl HaServer {
 
     #[tool(
         name = "ha_ssh_ro",
-        description = "SSH Supervisor read-only (G25/G26/G27). action=core_info|core_logs|core_check|host_info|addons_list|addons_info|backups_list"
+        description = "Read Supervisor information over SSH. action=core_info|core_logs|core_check|host_info|addons_list|addons_info|backups_list"
     )]
     async fn ha_ssh_ro(
         &self,
@@ -905,7 +902,7 @@ impl HaServer {
 
     #[tool(
         name = "ha_ssh_dest",
-        description = "SSH Supervisor DEST ops (G10/G26–G28). Requires dest mode + HA_ALLOW_DESTRUCTIVE=1 + confirm:true. wait=false returns job {job_id,status,done,result}."
+        description = "Run an allowlisted destructive Supervisor command over SSH. Requires dest mode, HA_ALLOW_DESTRUCTIVE=1, and confirm: true. Returns a job unless wait is true."
     )]
     async fn ha_ssh_dest(
         &self,
@@ -942,9 +939,13 @@ impl HaServer {
                 }
                 "addons_start" => ssh_ha::addons_start(cfg, &host, slug.as_deref().unwrap(), c),
                 "addons_stop" => ssh_ha::addons_stop(cfg, &host, slug.as_deref().unwrap(), c),
-                "addons_restart" => ssh_ha::addons_restart(cfg, &host, slug.as_deref().unwrap(), c),
+                "addons_restart" => {
+                    ssh_ha::addons_restart(cfg, &host, slug.as_deref().unwrap(), c)
+                }
                 "addons_update" => ssh_ha::addons_update(cfg, &host, slug.as_deref().unwrap(), c),
-                "addons_install" => ssh_ha::addons_install(cfg, &host, slug.as_deref().unwrap(), c),
+                "addons_install" => {
+                    ssh_ha::addons_install(cfg, &host, slug.as_deref().unwrap(), c)
+                }
                 "addons_uninstall" => {
                     ssh_ha::addons_uninstall(cfg, &host, slug.as_deref().unwrap(), c)
                 }
@@ -956,7 +957,7 @@ impl HaServer {
 
     #[tool(
         name = "ha_ws_send",
-        description = "Raw authenticated WebSocket admin command (G15)"
+        description = "Send a raw Home Assistant WebSocket command. Requires dest mode, HA_ALLOW_DESTRUCTIVE=1, and confirm: true. Prefer a dedicated tool for supported operations."
     )]
     async fn ha_ws_send(
         &self,
@@ -978,7 +979,7 @@ impl HaServer {
 
     #[tool(
         name = "ha_entity_registry",
-        description = "Entity registry CRUD (G16). action=list|get|update|remove (remove DEST)"
+        description = "List, look up, update, or remove entities in the entity registry. Removal requires destructive authorization and confirmation."
     )]
     async fn ha_entity_registry(
         &self,
@@ -1015,7 +1016,7 @@ impl HaServer {
 
     #[tool(
         name = "ha_device_registry",
-        description = "Device registry (G17). action=list|update|remove (remove DEST)"
+        description = "List, update, or remove devices in the device registry. Removal requires destructive authorization and confirmation."
     )]
     async fn ha_device_registry(
         &self,
@@ -1048,7 +1049,7 @@ impl HaServer {
 
     #[tool(
         name = "ha_area_registry",
-        description = "Area registry (G17). action=list|create|update|delete"
+        description = "Manage areas in the Home Assistant registry. action=list|create|update|delete"
     )]
     async fn ha_area_registry(
         &self,
@@ -1091,7 +1092,7 @@ impl HaServer {
 
     #[tool(
         name = "ha_label_registry",
-        description = "Label registry (G17). action=list|create|update|delete"
+        description = "Manage labels in the Home Assistant registry. action=list|create|update|delete"
     )]
     async fn ha_label_registry(
         &self,
@@ -1134,7 +1135,7 @@ impl HaServer {
 
     #[tool(
         name = "ha_floor_registry",
-        description = "Floor registry (G17). action=list|create|update|delete"
+        description = "Manage floors in the Home Assistant registry. action=list|create|update|delete"
     )]
     async fn ha_floor_registry(
         &self,
@@ -1177,7 +1178,7 @@ impl HaServer {
 
     #[tool(
         name = "ha_config_entries",
-        description = "Config entries (G18). action=get|get_single|update|disable (disable DEST)"
+        description = "Inspect or change integration entries. action=get|get_single|update|disable. Disabling requires destructive authorization and confirmation."
     )]
     async fn ha_config_entries(
         &self,
@@ -1216,7 +1217,7 @@ impl HaServer {
 
     #[tool(
         name = "ha_config_flow",
-        description = "Config entry flows (G18). action=progress|create|step"
+        description = "Inspect, start, or advance an integration setup flow. action=progress|create|step"
     )]
     async fn ha_config_flow(
         &self,
@@ -1256,7 +1257,7 @@ impl HaServer {
         }
     }
 
-    #[tool(name = "ha_system_log", description = "WS system_log/list (G13b)")]
+    #[tool(name = "ha_system_log", description = "Read Home Assistant's structured system log over WebSocket.")]
     async fn ha_system_log(&self) -> Result<CallToolResult, McpError> {
         let cfg = cfg()?;
         match ws::system_log_list(cfg) {
@@ -1267,7 +1268,7 @@ impl HaServer {
 
     #[tool(
         name = "ha_repairs",
-        description = "Repairs issues (G24). action=list|ignore (ignore DEST)"
+        description = "List or ignore Repairs issues. Ignoring requires destructive authorization and confirmation."
     )]
     async fn ha_repairs(
         &self,
@@ -1290,7 +1291,7 @@ impl HaServer {
 
     #[tool(
         name = "ha_lovelace",
-        description = "Lovelace dashboards/resources (G20). action=dashboards|dashboards_create|config_get|config_save|resources"
+        description = "List or manage Lovelace dashboards, configuration, and resources. action=dashboards|dashboards_create|config_get|config_save|resources"
     )]
     async fn ha_lovelace(
         &self,
@@ -1333,7 +1334,7 @@ impl HaServer {
 
     #[tool(
         name = "ha_blueprints",
-        description = "Blueprints (G21). action=list|import|save|delete (save/delete DEST)"
+        description = "Manage Home Assistant blueprints. action=list|import|save|delete. Saving or deleting requires destructive authorization and confirmation."
     )]
     async fn ha_blueprints(
         &self,
@@ -1349,11 +1350,7 @@ impl HaServer {
                 Some(u) => ws::blueprints_import(cfg, u),
                 None => return text_err("import requires url"),
             },
-            "save" => match (
-                args.domain.as_deref(),
-                args.path.as_deref(),
-                args.yaml.as_deref(),
-            ) {
+            "save" => match (args.domain.as_deref(), args.path.as_deref(), args.yaml.as_deref()) {
                 (Some(d), Some(p), Some(y)) => ws::blueprints_save(
                     cfg,
                     d,
@@ -1379,7 +1376,7 @@ impl HaServer {
 
     #[tool(
         name = "ha_auth",
-        description = "Auth/user admin (G32). action=list|create|delete|change_password (mutate DEST)"
+        description = "Manage Home Assistant users. action=list|create|delete|change_password. Changes require destructive authorization and confirmation."
     )]
     async fn ha_auth(
         &self,
@@ -1416,7 +1413,7 @@ impl HaServer {
 
     #[tool(
         name = "ha_supervisor_api",
-        description = "Supervisor API GET via WS proxy (RO). endpoint must start with /"
+        description = "Read a Supervisor API path through Home Assistant's WebSocket proxy. The endpoint must start with /."
     )]
     async fn ha_supervisor_api(
         &self,
@@ -1431,7 +1428,7 @@ impl HaServer {
 
     #[tool(
         name = "ha_assist_expose",
-        description = "Assist entity exposure (G30). action=list|set. Falls back to docs/PLAYBOOKS.md if unsupported"
+        description = "List or change which entities an assistant can access. action=list|set. See docs/PLAYBOOKS.md if the API is unavailable."
     )]
     async fn ha_assist_expose(
         &self,
@@ -1457,7 +1454,7 @@ impl HaServer {
 
     #[tool(
         name = "ha_validate",
-        description = "G31 validate loop (config+): check_config → optional push → reload|restart → poll /api/ → logs. wait=false returns job {job_id,status,done,result}. Returns {ok, steps[], gap_ids[]} when complete."
+        description = "Optionally upload files, validate the YAML, then reload or restart only as requested. Restart requires dest mode and destructive confirmation. A dry run skips applying changes. Returns a job unless wait is true."
     )]
     async fn ha_validate(
         &self,
@@ -1470,6 +1467,12 @@ impl HaServer {
         };
         if args.push_local.is_some() != args.push_remote.is_some() {
             return text_err("push_local and push_remote must be used together");
+        }
+        if apply == ApplyMode::Restart
+            && !args.push_dry_run
+            && *self.mode.read().unwrap() != Mode::Dest
+        {
+            return text_err("Restart requires dest mode. If authorized, call ha_set_mode with mode 'dest' before retrying.");
         }
         let opts = ValidateOpts {
             apply,
@@ -1492,13 +1495,13 @@ impl HaServer {
 impl HaServer {
     #[prompt(
         name = "validate_loop",
-        description = "Operator checklist: edit → push → check_config → reload/restart → GetLiveContext → logs (G31)"
+        description = "Review, upload, validate, apply, and verify a configuration change."
     )]
     async fn validate_loop(&self) -> Vec<PromptMessage> {
         vec![PromptMessage::new_text(
             Role::User,
             "Follow the Home Assistant validate loop (docs/PLAYBOOKS.md G31):\n\
-1. Edit config locally (git-tracked mirror preferred).\n\
+1. Edit configuration locally and review the diff.\n\
 2. ha_set_mode config (or higher).\n\
 3. Push with ha_push_path (or ha_deploy_*), wait=true or poll ha_job_*.\n\
 4. ha_check_config — fix errors before applying.\n\
@@ -1510,7 +1513,7 @@ Prefer ha_validate for the automated check→apply→poll→logs path.",
 
     #[prompt(
         name = "deploy_component",
-        description = "Deploy a custom_component safely: backup caution, push, restart, verify"
+        description = "Prepare, deploy, and verify a custom component."
     )]
     async fn deploy_component(&self) -> Vec<PromptMessage> {
         vec![PromptMessage::new_text(
@@ -1532,12 +1535,12 @@ Never hand-edit .storage; never casually push secrets.yaml.",
     async fn choose_mode(&self) -> Vec<PromptMessage> {
         vec![PromptMessage::new_text(
             Role::User,
-            "Choose cursor-ha MCP mode with ha_set_mode before work:\n\
-- observe (default): read-only GET, logs, sync pull, registry lists. Safest.\n\
-- config: push/deploy, check_config, template, reload, validate, call_service.\n\
-- admin: registries mutate, config entries/flows, lovelace, blueprints, SSH RO, WS send.\n\
-- dest: restart, SSH DEST, backup restore, auth mutate, destructive deletes — also needs HA_ALLOW_DESTRUCTIVE=1 AND confirm:true.\n\
-Tools outside the current mode are hidden from tools/list and rejected on call. Long tools return jobs by default (wait=false).",
+            "Use ha_set_mode to select the execution mode:\n\
+- observe (default): REST reads, logs, and remote directory listings.\n\
+- config: mirror sync, deployment, configuration validation, templates, and reloads.\n\
+- admin: registries, integration flows, dashboards, blueprints, user settings, and SSH diagnostics.\n\
+- dest: restart, destructive Supervisor commands, raw REST writes, service calls, and raw WebSocket commands. These require HA_ALLOW_DESTRUCTIVE=1 and explicit confirmation.\n\
+The operator sets the maximum mode in HA_MCP_MAX_MODE. Static discovery lists tools through that maximum at startup.",
         )]
     }
 }
@@ -1553,14 +1556,14 @@ impl ServerHandler for HaServer {
                 .enable_prompts()
                 .build(),
         )
-        .with_server_info(Implementation::new("cursor-ha", env!("CARGO_PKG_VERSION")))
+        .with_server_info(Implementation::new("ha-operator", env!("CARGO_PKG_VERSION")))
         .with_instructions(
-            "Cursor↔HA operator bridge (REST + FS push/deploy + SSH Supervisor + WebSocket admin + validate + jobs + prompts).\n\
-Default mode is observe (read-only). Call ha_set_mode with observe|config|admin|dest before work — tools are filtered by mode and tools/list_changed is notified.\n\
+            "HA Operator manages Home Assistant configuration, dashboards, registries, and Supervisor over REST, WebSocket, and SSH.\n\
+Execution starts in observe. Call ha_set_mode before tools that require config, admin or dest. HA_MCP_MAX_MODE caps the connection. HA_OPERATOR_STATIC_CATALOG=1 lists tools through that maximum at startup.\n\
 Long tools (sync/push/deploy/restart/validate/ssh_dest) default to wait=false and return a job {job_id,status,done,result}; use ha_job_status / ha_job_await / ha_job_list.\n\
-DEST ops require mode dest AND HA_ALLOW_DESTRUCTIVE=1 AND confirm:true (AGENTS.md DEST policy).\n\
-Prompts: validate_loop, deploy_component, choose_mode. Playbooks: docs/PLAYBOOKS.md (Assist G30, secrets G22, .storage G23, HACS FS G29, validate G31).\n\
-Secrets from repo .env via CURSOR_HA_ROOT. Prefer read-only ops first."
+Restart, destructive Supervisor commands, raw REST writes, arbitrary service calls, and raw WebSocket commands require dest mode, HA_ALLOW_DESTRUCTIVE=1, and confirm:true.\n\
+Use the validate_loop, deploy_component, and choose_mode prompts or see docs/PLAYBOOKS.md.\n\
+Set HA_OPERATOR_ROOT to the checkout containing the local .env. Start diagnostics with ha_api_ping."
                 .to_string(),
         )
     }
@@ -1571,14 +1574,8 @@ Secrets from repo .env via CURSOR_HA_ROOT. Prefer read-only ops first."
         _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, McpError> {
         let mode = *self.mode.read().unwrap();
-        let tools = self
-            .tool_router
-            .list_all()
-            .into_iter()
-            .filter(|t| mode.allows(t.name.as_ref()))
-            .collect();
         Ok(ListToolsResult {
-            tools,
+            tools: self.catalog(mode),
             next_cursor: None,
             meta: None,
         })
@@ -1590,50 +1587,52 @@ Secrets from repo .env via CURSOR_HA_ROOT. Prefer read-only ops first."
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, McpError> {
         let mode = *self.mode.read().unwrap();
-        if !mode.allows(&request.name) {
-            return Err(McpError::invalid_params(
-                format!(
-                    "tool '{}' unavailable in mode '{}' — call ha_set_mode (observe|config|admin|dest)",
-                    request.name,
-                    mode.as_str()
-                ),
-                None,
+        if !mode.allows(&request.name) && self.tool_router.get(&request.name).is_some() {
+            let required = Mode::required_for(&request.name).as_str();
+            return text_err(format!(
+                "Tool '{}' requires mode '{required}'. Current mode is '{}'. If authorized, call ha_set_mode with mode '{required}' before retrying.",
+                request.name,
+                mode.as_str(),
             ));
         }
-        if request
-            .arguments
-            .as_ref()
-            .and_then(|args| args.get("ssh_host"))
-            .is_some_and(|host| host.as_str() != Some("ha"))
-        {
-            return text_err("MCP uses the operator's OpenSSH alias 'ha'");
-        }
-        if mode != Mode::Dest
-            && matches!(
-                request.name.as_ref(),
-                "ha_push_path" | "ha_deploy_component" | "ha_deploy_hacs"
-            )
-            && request
-                .arguments
-                .as_ref()
-                .and_then(|args| args.get("force"))
-                == Some(&Value::Bool(true))
-        {
-            return text_err("forcing a file upload requires dest mode");
+        if let Some(arguments) = &request.arguments {
+            if arguments
+                .get("ssh_host")
+                .is_some_and(|host| host.as_str() != Some("ha"))
+            {
+                return text_err("MCP uses the operator's OpenSSH alias 'ha'.");
+            }
+            let force_key = match request.name.as_ref() {
+                "ha_push_path" | "ha_deploy_component" | "ha_deploy_hacs" => Some("force"),
+                "ha_validate" => Some("push_force"),
+                _ => None,
+            };
+            if mode != Mode::Dest
+                && force_key.and_then(|key| arguments.get(key)) == Some(&Value::Bool(true))
+            {
+                return text_err("Forcing a file upload requires dest mode.");
+            }
         }
         let tcc = rmcp::handler::server::tool::ToolCallContext::new(self, request, context);
         self.tool_router.call(tcc).await
     }
 }
 
+pub(crate) fn available_tools() -> Vec<Tool> {
+    HaServer::tool_router().list_all()
+}
+
 /// Run MCP over stdio (NDJSON). Blocks until stdin closes.
 pub async fn serve_stdio() -> Result<()> {
-    cfg().map_err(|error| anyhow::anyhow!("loading HA settings: {error:?}"))?;
+    cfg().map_err(|error| anyhow::anyhow!("loading Home Assistant settings: {error:?}"))?;
     let setting = std::env::var("HA_MCP_MAX_MODE").unwrap_or_else(|_| "observe".into());
-    let mode = Mode::parse(&setting).ok_or_else(|| {
+    let max_mode = Mode::parse(&setting).ok_or_else(|| {
         anyhow::anyhow!("HA_MCP_MAX_MODE must be observe, config, admin, or dest")
     })?;
-    let service = HaServer::new(mode)
+    let static_tools = std::env::var("HA_OPERATOR_STATIC_CATALOG")
+        .or_else(|_| std::env::var("CURSOR_HA_MCP_STATIC_TOOLS"))
+        .is_ok_and(|value| value == "1");
+    let service = HaServer::new(static_tools, max_mode)
         .serve(stdio())
         .await
         .map_err(|e| anyhow::anyhow!("rmcp stdio serve failed: {e:?}"))?;

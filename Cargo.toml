@@ -1,15 +1,15 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/ha-cli",
+    "crates/ha-operator",
     "xtask",
 ]
-default-members = ["crates/ha-cli"]
+default-members = ["crates/ha-operator"]
 
 [workspace.package]
 edition = "2021"
 license = "MIT"
-version = "0.1.0"
+version = "0.2.0"
 
 [workspace.dependencies]
 anyhow = "1"
@@ -25,6 +25,8 @@ schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "io-std", "sync"] }
+# Home Assistant WebSocket client.
 tokio-tungstenite = { version = "0.26", default-features = false, features = ["connect"] }
 url = "2"
+# LAN HA is http:// — no TLS. Latest ureq still works without native TLS.
 ureq = { version = "3", default-features = false, features = ["json"] }

@@ -541,7 +541,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let file = dir.join("probe.txt");
-        fs::write(&file, b"cursor-ha fs probe\n").unwrap();
+        fs::write(&file, b"ha-operator filesystem probe\n").unwrap();
 
         let v = push_path(
             &cfg(false),

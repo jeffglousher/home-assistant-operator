@@ -1,4 +1,4 @@
-//! Home Assistant WebSocket admin client (Track WS).
+//! Home Assistant WebSocket client for administration and diagnostics.
 //!
 //! Connects to `ws(s)://…/api/websocket`, authenticates with the long-lived
 //! access token, and exposes registry / entries / logs / repairs / lovelace /
@@ -23,7 +23,7 @@ use tokio_tungstenite::{
 };
 use url::Url;
 
-/// Track marker for capability discovery / future wiring.
+/// Identify this transport in capability checks.
 pub const TRACK: &str = "ws";
 
 type WsStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
@@ -410,7 +410,11 @@ pub fn config_entries_flow_create(cfg: &Config, handler: &str, extras: Value) ->
 }
 
 /// Continue / poll a config flow step (REST).
-pub fn config_entries_flow_step(cfg: &Config, flow_id: &str, data: Option<Value>) -> Result<Value> {
+pub fn config_entries_flow_step(
+    cfg: &Config,
+    flow_id: &str,
+    data: Option<Value>,
+) -> Result<Value> {
     let path = format!("/api/config/config_entries/flow/{flow_id}");
     match data {
         None => rest_get_json(cfg, &path),
@@ -675,7 +679,10 @@ pub fn validate_readonly(cfg: &Config) -> Result<Value> {
         let repairs = ws.call("repairs/list_issues", json!({})).await?;
         let auth = ws.call("config/auth/list", json!({})).await?;
 
-        let expose = match ws.call("homeassistant/expose_entity/list", json!({})).await {
+        let expose = match ws
+            .call("homeassistant/expose_entity/list", json!({}))
+            .await
+        {
             Ok(v) => {
                 let n = v
                     .get("exposed_entities")
@@ -725,9 +732,7 @@ fn value_len(v: &Value) -> usize {
 fn http_to_ws_url(ha_url: &str) -> Result<Url> {
     let mut u = Url::parse(ha_url).with_context(|| format!("ws: parse HA_URL {ha_url}"))?;
     match u.scheme() {
-        "http" => u
-            .set_scheme("ws")
-            .map_err(|_| anyhow!("ws: set scheme ws"))?,
+        "http" => u.set_scheme("ws").map_err(|_| anyhow!("ws: set scheme ws"))?,
         "https" => u
             .set_scheme("wss")
             .map_err(|_| anyhow!("ws: set scheme wss"))?,
@@ -798,7 +803,8 @@ fn rest_headers(cfg: &Config) -> Result<(String, String)> {
 fn rest_get_json(cfg: &Config, path: &str) -> Result<Value> {
     let (base, token) = rest_headers(cfg)?;
     let url = format!("{base}{path}");
-    let resp = ureq::get(&url)
+    let resp = crate::api::agent()
+        .get(&url)
         .header("Authorization", &format!("Bearer {token}"))
         .call()
         .map_err(|e| anyhow!("{}", redact_token(&redact_secrets(&e.to_string()), &token)))?;
@@ -819,7 +825,8 @@ fn rest_get_json(cfg: &Config, path: &str) -> Result<Value> {
 fn rest_post_json(cfg: &Config, path: &str, body: Value) -> Result<Value> {
     let (base, token) = rest_headers(cfg)?;
     let url = format!("{base}{path}");
-    let resp = ureq::post(&url)
+    let resp = crate::api::agent()
+        .post(&url)
         .header("Authorization", &format!("Bearer {token}"))
         .header("Content-Type", "application/json")
         .send_json(&body)
@@ -876,9 +883,9 @@ mod tests {
         );
     }
 
-    /// Live RO smoke — invoked by `scripts/validate_ws.ps1`.
+    /// Live WebSocket check invoked by `scripts/validate_ws.ps1`.
     #[test]
-    #[ignore = "requires an explicitly configured Home Assistant instance"]
+    #[ignore = "requires a reachable Home Assistant instance and token"]
     fn smoke_ws_readonly() {
         let cfg = Config::load().expect("load config");
         assert!(

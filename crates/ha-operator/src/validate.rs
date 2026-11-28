@@ -1,10 +1,11 @@
 //! End-to-end validate orchestrator (G31).
 //!
-//! Flow: check_config → optional push → reload|restart → poll `/api/` →
+//! Flow: optional push → check_config → reload|restart → poll `/api/` →
 //! error_log + system_log → JSON `{ ok, steps[], gap_ids[] }`.
 
 use crate::api;
 use crate::config::Config;
+use crate::safety::require_destructive;
 use crate::sync::{self, FsPushOpts};
 use crate::ws;
 use anyhow::{bail, Result};
@@ -70,35 +71,19 @@ pub fn run(cfg: &Config, opts: &ValidateOpts) -> Result<Value> {
     let mut gap_ids: Vec<&str> = vec!["G31"];
     let mut all_ok = true;
 
-    // 1) check_config (G07)
-    gap_ids.push("G07");
-    match api::check_config(cfg) {
-        Ok(v) => {
-            let result = v
-                .get("result")
-                .and_then(|x| x.as_str())
-                .unwrap_or("")
-                .to_string();
-            let ok = result.is_empty() || result == "valid";
-            if !ok {
-                all_ok = false;
-            }
-            steps.push(step("check_config", ok, v));
-            if !ok {
-                // Still collect logs below when possible, but skip apply.
-            }
-        }
-        Err(e) => {
-            all_ok = false;
-            steps.push(step_err("check_config", e));
+    // Refuse an unauthorized restart plan before it can upload files.
+    if opts.apply == ApplyMode::Restart && !opts.push_dry_run {
+        if let Err(error) = require_destructive(cfg, opts.confirm) {
+            return Ok(json!({
+                "ok": false,
+                "steps": [step_err("restart", error)],
+                "gap_ids": ["G31", "G10"],
+            }));
         }
     }
 
-    let check_failed = steps.iter().any(|s| {
-        s.get("name") == Some(&json!("check_config")) && s.get("ok") == Some(&json!(false))
-    });
-
-    // 2) optional push (G11)
+    // 1) optional push (G11)
+    let mut apply_blocker = None;
     if let (Some(local), Some(remote)) = (&opts.push_local, &opts.push_remote) {
         gap_ids.push("G11");
         let push_opts = FsPushOpts {
@@ -110,13 +95,38 @@ pub fn run(cfg: &Config, opts: &ValidateOpts) -> Result<Value> {
             Ok(v) => steps.push(step("push", true, v)),
             Err(e) => {
                 all_ok = false;
+                apply_blocker = Some("upload failed");
                 steps.push(step_err("push", e));
             }
         }
     }
 
+    // 2) check the files on disk only after a successful upload (G07).
+    if apply_blocker.is_none() {
+        gap_ids.push("G07");
+        match api::check_config(cfg) {
+            Ok(value) => {
+                let valid = value.get("result").and_then(Value::as_str) == Some("valid");
+                if !valid {
+                    all_ok = false;
+                    apply_blocker = Some("check_config did not return valid");
+                }
+                steps.push(step("check_config", valid, value));
+            }
+            Err(error) => {
+                all_ok = false;
+                apply_blocker = Some("check_config failed");
+                steps.push(step_err("check_config", error));
+            }
+        }
+    }
+
     // 3) apply: reload | restart
-    if !check_failed {
+    if let Some(reason) = apply_blocker {
+        steps.push(step("apply", false, json!({"skipped": true, "reason": reason})));
+    } else if opts.push_dry_run {
+        steps.push(step("apply", true, json!({"skipped": true, "reason": "dry run"})));
+    } else {
         match opts.apply {
             ApplyMode::None => {
                 steps.push(step(
@@ -146,12 +156,6 @@ pub fn run(cfg: &Config, opts: &ValidateOpts) -> Result<Value> {
                 }
             }
         }
-    } else {
-        steps.push(step(
-            "apply",
-            false,
-            json!({ "skipped": true, "reason": "check_config failed" }),
-        ));
     }
 
     // 4) poll /api/
@@ -183,7 +187,10 @@ pub fn run(cfg: &Config, opts: &ValidateOpts) -> Result<Value> {
 
     // Dedup gap ids while preserving order
     let mut seen = std::collections::HashSet::new();
-    let gap_ids: Vec<&str> = gap_ids.into_iter().filter(|g| seen.insert(*g)).collect();
+    let gap_ids: Vec<&str> = gap_ids
+        .into_iter()
+        .filter(|g| seen.insert(*g))
+        .collect();
 
     Ok(json!({
         "ok": all_ok,

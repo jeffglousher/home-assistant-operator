@@ -1,4 +1,4 @@
-//! CLI JSON arguments: inline, `@path`, `-` (stdin), or an explicit file path.
+//! JSON CLI/MCP arguments: inline, `@path`, `-` (stdin), or an explicit file path.
 //!
 //! PowerShell treats unquoted `@name` as splatting. Prefer `--*-file PATH` on
 //! Windows, or quote the at-form: `--fields '@payload.json'`.
@@ -27,6 +27,14 @@ pub fn parse_json_opt(s: Option<&str>) -> Result<Option<Value>> {
     match s {
         None => Ok(None),
         Some(raw) => Ok(Some(parse_json(raw)?)),
+    }
+}
+
+/// Empty / omitted → `{}`. Used by MCP object-string fields.
+pub fn parse_obj(raw: Option<&str>) -> Result<Value> {
+    match raw {
+        None | Some("") => Ok(serde_json::json!({})),
+        Some(s) => parse_json(s),
     }
 }
 
@@ -138,9 +146,9 @@ mod tests {
     #[test]
     fn at_file() {
         let dir = std::env::temp_dir();
-        let path = dir.join("cursor-ha-json-arg-test.json");
+        let path = dir.join("ha-operator-json-arg-test.json");
         let mut f = std::fs::File::create(&path).unwrap();
-        writeln!(f, "{{\"ok\":true}}").unwrap();
+        write!(f, "{{\"ok\":true}}\n").unwrap();
         drop(f);
         let arg = format!("@{}", path.display());
         let v = parse_json(&arg).unwrap();
@@ -151,7 +159,7 @@ mod tests {
     #[test]
     fn file_flag_wins_over_default_inline() {
         let dir = std::env::temp_dir();
-        let path = dir.join("cursor-ha-json-arg-fileflag.json");
+        let path = dir.join("ha-operator-json-arg-fileflag.json");
         std::fs::write(&path, r#"{"from":"file"}"#).unwrap();
         let v = parse_json_arg("{}", Some(&path)).unwrap();
         assert_eq!(v["from"], "file");
@@ -171,5 +179,11 @@ mod tests {
         let s = to_ascii_pretty(&json!({"name": "café"})).unwrap();
         assert!(s.contains("\\u00e9"), "{s}");
         assert!(!s.contains('é'), "{s}");
+    }
+
+    #[test]
+    fn parse_obj_empty_is_object() {
+        assert_eq!(parse_obj(None).unwrap(), json!({}));
+        assert_eq!(parse_obj(Some("")).unwrap(), json!({}));
     }
 }

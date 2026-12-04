@@ -191,8 +191,9 @@ fn update_cursor_mcp(doc: &mut Value, binary: &Path, root: &Path) -> Result<()> 
         .as_object_mut()
         .context("HA Operator MCP env must be an object")?;
     let legacy_catalog = env.remove("CURSOR_HA_MCP_STATIC_TOOLS");
-    env.remove("CURSOR_HA_ROOT");
-    env.insert(ROOT_ENV.into(), json!(root));
+    let legacy_root = env.remove("CURSOR_HA_ROOT");
+    env.entry(ROOT_ENV)
+        .or_insert_with(|| legacy_root.unwrap_or_else(|| json!(root)));
     env.entry(STATIC_CATALOG_ENV)
         .or_insert_with(|| legacy_catalog.unwrap_or_else(|| json!("1")));
     entry.insert("command".into(), json!(binary));
@@ -241,7 +242,7 @@ mod tests {
                     "command": binary,
                     "args": ["mcp"],
                     "startup_timeout_sec": 10,
-                    "env": {"HA_OPERATOR_ROOT": root, "HA_OPERATOR_STATIC_CATALOG": "0", "CUSTOM": "value"}
+                    "env": {"HA_OPERATOR_ROOT": "old", "HA_OPERATOR_STATIC_CATALOG": "0", "CUSTOM": "value"}
                 },
                 "ha-assist": {"command": "mcp-proxy"}
             })
@@ -255,7 +256,9 @@ mod tests {
     #[test]
     fn registers_fresh_clients_with_static_discovery() {
         let mut doc = json!({});
-        update_cursor_mcp(&mut doc, Path::new("ha-operator.exe"), Path::new(".")).unwrap();
+        let checkout = Path::new("checkout");
+        update_cursor_mcp(&mut doc, Path::new("ha-operator.exe"), checkout).unwrap();
+        assert_eq!(doc["mcpServers"][OPERATOR]["env"][ROOT_ENV], json!(checkout));
         assert_eq!(doc["mcpServers"][OPERATOR]["env"][STATIC_CATALOG_ENV], "1");
     }
 

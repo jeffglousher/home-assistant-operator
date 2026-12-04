@@ -1,73 +1,61 @@
 # HA Operator
 
-HA Operator is a desktop CLI and local MCP server for administering a Home
-Assistant instance you manage. It provides a single local entry point for
-configuration checks and deployments, dashboard and integration administration,
-and allowlisted Supervisor commands over SSH.
+Deploy Home Assistant configuration from your workstation. Review changes in
+Git, preview which files will go to `/config`, upload over SSH, and check the
+configuration before you reload or restart. The same Rust CLI can serve those
+operations to a coding agent over MCP.
 
-## Why it exists
+Use HA Operator when you maintain YAML or custom integrations locally, or when
+you need Supervisor diagnostics over an existing OpenSSH connection.
 
-I started HA Operator before I knew about the community HA-MCP project. I wanted
-to administer my Home Assistant installation from my desktop, including
-configuration files, validation, and Supervisor diagnostics. Owning the desktop
-CLI and bridge gives me a way to close gaps as I encounter them.
+## Quick start
 
-Today I use three complementary servers in Cursor and Codex.
+Install stable Rust. On Windows, install Visual Studio Build Tools with the C++
+workload and use a Developer PowerShell. For file transfers, install OpenSSH
+and make `tar` available on the workstation and the SSH host.
 
-| Server ID | Use it for |
-|-----------|------------|
-| `ha-assist` | Live device context and authorized device control through Home Assistant's official Assist tools |
-| `ha-community-read` | Routine entity lookup, dashboard inspection, and automation traces through [community HA-MCP](https://github.com/homeassistant-ai/ha-mcp) in read-only mode |
-| `ha-operator` | Authorized administration, reviewed file deployment, configuration validation, Supervisor diagnostics, and fallback reads |
-
-HA Operator is an independent project. The two other servers are optional.
-See the [community setup and contribution notes](docs/COMMUNITY-MCP.md).
-
-## Build and connect
-
-Install stable Rust. On Windows, install Visual Studio Build Tools with the
-C++ workload and build from a developer terminal. SSH and file operations
-also need OpenSSH. Directory transfers use `tar` locally and on the HA host.
+Clone this repository. Copy `.env.example` to `.env` in the checkout and set
+`HA_URL`. In Home Assistant, open your profile's Security page and create
+a long-lived access token. Save it locally as `HA_TOKEN`. The CLI uses plain
+HTTP and WebSocket, so use a trusted network or a local tunnel.
+[Home Assistant authentication](https://www.home-assistant.io/docs/authentication/#managing-account-access)
 
 ```sh
 cargo build --locked --release
+./target/release/ha-operator api ping
+./target/release/ha-operator api check-config
 ```
 
-1. Copy `.env.example` to `.env`, set `HA_URL`, and add a Home Assistant
-   access token for the API actions the desktop needs. Keep this file local.
-2. Run `ha-operator api ping` from the checkout using the release binary.
-   If you need SSH, set up the `ha` alias and run `ha-operator ssh core-info`.
-3. Register MCP with the absolute binary path, the `mcp` argument, and
-   `HA_OPERATOR_ROOT` pointing to the checkout containing `.env`. Get the
-   client examples and smoke test from the [setup playbook](docs/PLAYBOOKS.md#mcp-and-cli-troubleshooting).
+On Windows, use `.\target\release\ha-operator.exe` in place of
+`./target/release/ha-operator`. The ping verifies connection and authentication.
+The config check reports whether the current YAML passes validation.
 
-The Rust transports currently use plain HTTP and WebSocket. Use a trusted
-network or a local tunnel. Check the target and its permissions before
-delegating tool access.
+For file deployment and Supervisor commands, configure an OpenSSH alias
+named `ha`. Test it with `ha-operator ssh core-info`, using the binary path
+above. The [deployment playbook](docs/PLAYBOOKS.md#ssh-and-file-deployment)
+covers dry runs, validation, and verification.
 
-## Capabilities and permissions
+## Connect an agent
 
-Run `ha-operator --help` for CLI commands. Run `ha-operator capabilities` for
-the full machine-readable catalog. The [published JSON](docs/capabilities.json)
-contains the same catalog for this release. It uses the MCP server's tool definitions
-and includes the minimum execution mode and CLI equivalents where available.
+Register the release executable with the argument `mcp` and
+`HA_OPERATOR_ROOT` set to the directory containing `.env`. The
+[client setup](docs/PLAYBOOKS.md#client-setup) has Cursor and Codex examples.
 
-MCP starts in `observe`. `HA_MCP_MAX_MODE` defaults to `observe` and sets the
-highest mode a client can request. A desktop administrator can set it to
-`admin` in their local registration. `HA_OPERATOR_STATIC_CATALOG=1` makes
-the tools up through that limit visible at startup for catalog-caching clients.
-A call still needs the required execution mode.
+The server starts in `observe`. Set `HA_MCP_MAX_MODE` to `config` for
+deployment or `admin` for dashboard, integration, and Supervisor tools.
+Agents select the required mode with `ha_set_mode`. Raw writes and
+destructive operations have explicit confirmation checks. See
+[access modes and privileged commands](docs/PLAYBOOKS.md#privileged-commands)
+and the [machine-readable tool catalog](docs/capabilities.json).
 
-Raw REST writes, arbitrary service calls, raw WebSocket commands, and
-destructive Supervisor operations require `dest` mode in MCP plus
-`HA_ALLOW_DESTRUCTIVE=1` and per-call confirmation. The CLI requires the flag
-and `--confirm` for those commands. Admin mode still allows changes through
-dedicated tools. Set the ceiling for the access you intend to delegate.
+## How it fits with other Home Assistant tools
 
-## Documentation
+I started this project to maintain Home Assistant from my desktop and
+discovered community HA-MCP later. Both projects cover some of the same
+administrative work. HA Operator focuses on a workstation CLI, file
+deployment over OpenSSH, and a check-and-apply workflow that agents can also
+run. See [which tool to use](docs/COMMUNITY-MCP.md) for device control and
+general-purpose Home Assistant management.
 
-- [Operator playbook](docs/PLAYBOOKS.md) for client setup, setup checks, and deployment
-- [Agent instructions](AGENTS.md) for safe tool selection and verification
-- [Operator skill](skills/home-assistant-operator/SKILL.md) for desk-side troubleshooting
-- [Architecture](docs/ARCHITECTURE.md) for transport and scope
-- [MIT license](LICENSE)
+[Operator playbook](docs/PLAYBOOKS.md) · [Agent instructions](AGENTS.md) ·
+[Architecture](docs/ARCHITECTURE.md) · [MIT license](LICENSE)

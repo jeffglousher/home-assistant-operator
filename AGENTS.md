@@ -1,36 +1,27 @@
-# Home Assistant operator instructions
+# HA Operator agent instructions
 
-Use HA Operator to administer a Home Assistant instance you are authorized to
-manage. Read the relevant [operator playbook](docs/PLAYBOOKS.md) before making
-changes. The [operator skill](skills/home-assistant-operator/SKILL.md) describes
-the local routing and verification workflow.
+Use HA Operator with a Home Assistant instance you are authorized to
+administer. Check the [operator playbook](docs/PLAYBOOKS.md) before changing
+configuration or using Supervisor.
 
-## Choose the tool
+## Choose the transport and mode
 
-- Start with `ha_api_ping` on `ha-operator` in `observe` mode.
-- Use `ha-assist` for exposed device context and everyday device actions.
-- Use `ha-community-read` for entity lookup, dashboard inspection, and
-  automation traces when that server is configured.
-- Use `ha-operator` for authorized configuration and file work, Supervisor,
-  and fallback reads. Select `config` for validation or deployment and
-  `admin` for dashboards, integration flows, or SSH diagnostics.
-- If MCP is unavailable, use the installed `ha-operator` CLI with
-  `HA_OPERATOR_ROOT` set to the checkout or configuration directory.
+- Start with `ha_api_ping` in `observe`. If MCP is unavailable, use
+  `ha-operator api ping` with `HA_OPERATOR_ROOT` set to the local config
+  directory.
+- Select `config` for validation and deployment and `admin` for dashboards,
+  integration flows, or SSH diagnostics. Respect the operator's configured
+  mode ceiling.
+- A client may have separate tools for device control, entity search, or
+  automation traces. Use the available Home Assistant or community tools
+  for those workflows. See the [related projects](docs/COMMUNITY-MCP.md).
 
 ## Apply and verify
 
-- Work from a private mirror or a local draft. Review the diff and dry run before deployment.
-- Validate the on-disk configuration after any upload. Apply the relevant
-  reload or restart only after a valid result. Check the affected resource
-  through its API and check logs if verification fails.
-- Keep `.env`, tokens, SSH keys, mirrors, logs, and household-specific data
-  local. Manage Home Assistant's internal storage through supported APIs.
-- Destructive operations require `HA_ALLOW_DESTRUCTIVE=1` and explicit
-  confirmation. Use `--confirm` in the CLI or `confirm: true` in MCP.
-  `HA_MCP_MAX_MODE` is set by the operator. Respect the connection limit.
-- Treat generic REST POST, arbitrary service calls, and raw WebSocket
-  commands as privileged. Prefer dedicated tools. Apply any action-specific
-  confirmation requirements even when the connection already permits the tool.
-
-For reusable Home Assistant authoring and design guidance, use
-[Home Assistant Agent Skills](https://github.com/homeassistant-ai/skills).
+- Review local changes and preview uploads with a dry run. Keep credentials,
+  configuration mirrors, logs, and household-specific data local.
+- Validate the uploaded configuration before applying it. Verify the
+  changed resource through its API and check logs if verification fails.
+- Prefer dedicated tools. Raw REST writes, arbitrary service calls, and
+  raw WebSocket commands require destructive authorization and
+  confirmation. Follow the [privileged command policy](docs/PLAYBOOKS.md#privileged-commands).

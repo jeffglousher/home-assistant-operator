@@ -1,42 +1,18 @@
-# HA Operator playbooks
+# HA Operator playbook
 
-The CLI and MCP use the same REST, WebSocket, and SSH implementations.
-Use the local client configuration to control how much access an agent can
-request. See [agent instructions](../AGENTS.md) for the operating rules.
+## Client setup
 
-## MCP and CLI troubleshooting
+Run `cargo build --locked --release` from the checkout. On Windows, build
+from a Visual Studio developer terminal. Run `ha-operator --version` using
+the built executable to confirm which version the client will start.
 
-1. Confirm that the client launches the release binary directly with the
-   argument `mcp`. Cursor reads user entries from `~/.cursor/mcp.json`.
-   Codex reads user entries from `~/.codex/config.toml`.
-2. Use `HA_OPERATOR_ROOT` to point at the directory that holds your local
-   `.env`. Test REST first with `ha_api_ping` or `ha-operator api ping`.
-3. If a tool reports a mode error, select the required mode with `ha_set_mode`
-   when authorized. Check `HA_MCP_MAX_MODE` if the client cannot select it.
-4. A client that caches its initial catalog can use `HA_OPERATOR_STATIC_CATALOG=1`
-   and a fresh session. Static discovery shows tools through the configured
-   ceiling. The current mode still governs execution.
-5. If discovery fails, use the CLI in the same configuration directory.
-   `api check-config` checks YAML on disk. `ws lovelace dashboards`
-   tests WebSocket. `ssh core-info` tests Supervisor.
+**Cursor.** Run `cargo xtask install-mcp` from the checkout to update
+`~/.cursor/mcp.json`. The installer migrates the old `cursor-ha` entry
+and carries forward its configuration directory. For manual setup, run
+`cargo xtask mcp-snippet` and merge the generated entry into that file.
 
-### Windows T3 setup
-
-Build from Visual Studio's developer PowerShell or its native tools prompt.
-
-```powershell
-cargo build --locked --release
-$env:HA_OPERATOR_ROOT = (Get-Location).Path
-& .\target\release\ha-operator.exe api ping
-```
-
-**Cursor.** Run `cargo xtask install-mcp` from the checkout, or generate a
-JSON entry with `cargo xtask mcp-snippet`. The installer migrates the old
-`cursor-ha` key when present and preserves unrelated entries. In
-`mcpServers.ha-operator.env`, set `HA_MCP_MAX_MODE` to the access needed.
-
-**Codex.** Use the following in your user config. Update the paths and
-choose an appropriate mode ceiling.
+**Codex.** Add the following entry to `~/.codex/config.toml`. Use the
+absolute release binary path and the directory containing `.env`.
 
 ```toml
 [mcp_servers.ha-operator]
@@ -45,70 +21,81 @@ args = ['mcp']
 
 [mcp_servers.ha-operator.env]
 HA_OPERATOR_ROOT = 'C:\src\home-assistant-operator'
-HA_MCP_MAX_MODE = 'admin'
+HA_MCP_MAX_MODE = 'observe'
 HA_OPERATOR_STATIC_CATALOG = '1'
 HA_ALLOW_DESTRUCTIVE = '0'
 ```
 
-A different OS uses the absolute path to the release binary and config directory.
-Use the same environment keys in its stdio client registration.
-
-For device control, configure the official [Home Assistant MCP Server](https://www.home-assistant.io/integrations/mcp_server/)
-as `ha-assist`. To add routine read tools, install [community HA-MCP](COMMUNITY-MCP.md)
-as `ha-community-read`. These servers have their own credentials and permissions.
+On other platforms use the absolute path to the built binary without
+`.exe`. If you previously registered `cursor-ha`, replace that entry
+and update any agent rules that refer to it. Retain your local `.env`
+and configuration mirror.
 
 ### Session smoke test
 
-1. Call `ha_api_ping` on `ha-operator`. Expect `API running.`
-2. If configured, call `ha_get_state` on `ha-community-read` with an existing
-   entity ID. Call `GetLiveContext` on `ha-assist` for exposed devices.
-3. When the connection permits `admin`, select it with `ha_set_mode`.
-   Call `ha_lovelace` with `action: dashboards`. Return to `observe`.
-4. If the desktop needs Supervisor access, run `ha-operator ssh core-info`.
+1. Start a fresh client session and call `ha_api_ping`. Expect
+   `API running.`
+2. If you have granted an `admin` ceiling, select `admin` with
+   `ha_set_mode`, call `ha_lovelace` with `action: dashboards`, then
+   return to `observe`.
+3. If you need Supervisor access, run the CLI command `ssh core-info`
+   using the release binary.
 
-Use `scripts/validate_mcp_discovery.ps1` for offline discovery and execution
-checks. Use `scripts/mcp_smoke.ps1` for a live REST and WebSocket smoke test
-on a configured instance. It checks the on-disk YAML without applying it.
+Use `scripts/validate_mcp_discovery.ps1` for offline mode checks and
+`scripts/mcp_smoke.ps1` for live read-only checks with a configured
+instance. For independent device-control or community servers, use their
+own [setup documentation](COMMUNITY-MCP.md).
+
+## MCP and CLI troubleshooting
+
+- Test connectivity with `ha_api_ping` or the CLI command `api ping`.
+  Confirm the binary path and `HA_OPERATOR_ROOT` if startup or auth fails.
+- A mode error tells you which execution mode to select. A cap error
+  means the operator's local `HA_MCP_MAX_MODE` is lower than that request.
+- Set `HA_OPERATOR_STATIC_CATALOG=1` and open a fresh session if your
+  client caches tool discovery. The startup catalog includes tools
+  through the configured ceiling. Calls still check the selected mode.
+- To isolate a transport, use these CLI commands from the configuration
+  directory. `api check-config` checks YAML on disk.
+  `ws lovelace dashboards` tests WebSocket. `ssh core-info` tests Supervisor.
 
 ## SSH and file deployment
 
-Set up OpenSSH locally with an alias named `ha` for the SSH host that can
-access `/config` and run the Home Assistant Supervisor CLI. Verify the host
-key and test noninteractive authentication. The MCP SSH tools use this
-operator-selected alias. The CLI also supports explicit host selection.
+Create an OpenSSH alias named `ha` for a host that can access `/config` and
+run the Supervisor CLI. Verify the host key and noninteractive SSH access.
+MCP uses this alias. The CLI can also accept an explicit host selector.
 
-Set `HA_CONFIG_MIRROR` to a private local directory used for configuration
-snapshots. The MCP sync tool uses that local mirror. It writes files there,
-so keep the mirror dedicated to Home Assistant data.
+Use a dedicated private directory for `HA_CONFIG_MIRROR`. Review changes in
+your local tree and save a rollback copy before uploading. The preview
+below lists the local files and destination.
 
-1. Work from a local draft or mirror and save a rollback copy.
-2. Run the relevant upload or deployment with `--dry-run`. Confirm the
-   source files and destination under `/config`.
-3. Upload and wait for the result. Directory uploads place the contents of
-   the source directory at the named destination.
-4. Run `ha-operator api check-config` and require `result: "valid"`.
-5. Apply a targeted reload when supported. A Core restart requires explicit
-   destructive approval.
-6. Verify the resource through the corresponding API. Read Core and system
-   logs if verification fails.
+```sh
+ha-operator push ./my_package.yaml packages/my_package.yaml --dry-run
+```
 
-`ha-operator validate --apply none` checks files already on the server.
-The combined validator checks after a successful upload and skips apply
-after a failed upload, invalid check, or dry run.
+Run that command with the release binary path if you haven't installed it
+on your PATH. After reviewing the preview, make the authorized upload.
+A directory upload copies the directory's contents into the named
+destination. Run `ha-operator api check-config` and check for
+`result: "valid"` before applying. Choose a targeted reload when supported
+and verify the affected resource through its API.
 
-Use the Home Assistant UI to manage Assist exposure when the WebSocket
-operation is unavailable. Verify through `GetLiveContext`. Keep internal
-storage and secrets out of routine deployment and use supported APIs for
-configuration records.
+`ha-operator validate --apply none` checks without applying changes.
+A validation dry run checks the configuration currently on the host.
+The combined validator can upload files first, check them, and skip
+applying after upload or validation failure. An invalid result leaves
+uploaded files on disk for you to correct or restore from your rollback
+copy. Bare `validate` defaults to a reload after successful validation,
+so specify `--apply none` whenever you only want a check.
 
 ## Privileged commands
 
-Raw REST writes, arbitrary service calls, raw WebSocket commands, and
-destructive Supervisor operations require `HA_ALLOW_DESTRUCTIVE=1` and
-`--confirm` on the CLI, or `dest` mode and `confirm: true` in MCP. Forced
-file uploads in MCP also require `dest` mode. Other administrative tools
-apply their specific action checks.
+`HA_MCP_MAX_MODE` is the maximum access you give the MCP client. A client
+can request any mode through its ceiling using `ha_set_mode`.
 
-Use a dedicated tool when it supports the operation. For example,
-`ha-operator ws lovelace dashboards` lists dashboards without a raw
-WebSocket command.
+Raw REST writes, arbitrary service calls, raw WebSocket commands, and
+destructive Supervisor commands require `HA_ALLOW_DESTRUCTIVE=1` and
+`--confirm` on the CLI. In MCP they require `dest` mode and
+`confirm: true` as well as the same environment opt-in. Forced uploads
+also require `dest` mode in MCP. Other tools enforce their action-specific
+confirmation checks.

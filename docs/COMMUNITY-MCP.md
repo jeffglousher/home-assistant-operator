@@ -1,46 +1,21 @@
-# Community HA-MCP
+# Related Home Assistant tools
 
-Use [community HA-MCP](https://github.com/homeassistant-ai/ha-mcp) for entity
-lookup, dashboard inspection, and automation traces. The optional local
-launcher registers it as `ha-community-read` and verifies read-only mode
-before serving any tools.
+- **HA Operator** is a workstation CLI and optional MCP server. Use it for
+  reviewed local file deployments, configuration validation, and allowlisted
+  Supervisor operations over OpenSSH.
+- **Community HA-MCP** covers entity search, automation and script
+  management, dashboards, and administrative tools. Its optional File & YAML
+  integration covers some of the same deployment work. Follow upstream for
+  installation, read-only access, and supported Home Assistant versions.
+  [Community HA-MCP](https://github.com/homeassistant-ai/ha-mcp)
+- **Home Assistant’s built-in MCP server** exposes the AI tool sets enabled
+  in Home Assistant. For device control, select the **Device control** URL
+  in Settings → System → AI. Current Home Assistant versions list it as
+  `/api/mcp/assist`. The main endpoint can grant wider access based on its
+  configuration. [Home Assistant MCP documentation](https://www.home-assistant.io/integrations/mcp_server/#configuration-options)
 
-Keep HA Operator for the desktop CLI, allowed SSH diagnostics, deployment
-from a reviewed file tree, and the upload, validation, and apply sequence.
-Evaluate overlap workflow by workflow. Before using community write tools,
-verify permissions, failure behavior, a complete round trip, and rollback
-against a disposable Home Assistant instance.
-
-## Windows setup
-
-Run this from the HA Operator checkout with `uv` installed. The client starts
-the pinned Python environment on demand over stdio.
-
-```powershell
-$operator = (Get-Location).Path
-$runtime = Join-Path $env:LOCALAPPDATA 'ha-operator\community\9.3.0'
-$venv = Join-Path $runtime 'venv'
-$python = Join-Path $venv 'Scripts\python.exe'
-uv venv --python 3.14 $venv
-uv pip install --only-binary ':all:' --python $python 'ha-mcp==9.3.0'
-Copy-Item -LiteralPath '.\scripts\ha-mcp-community.py' -Destination $runtime
-```
-
-Set the command to the resolved `$python` path. Pass `-I`, `-X`, `utf8`, the
-absolute launcher path, and the absolute `$operator` path as separate arguments.
-Use `mcpServers.ha-community-read` in Cursor and
-`[mcp_servers.ha-community-read]` in Codex. The UTF-8 flag keeps Windows
-stderr readable by the client.
-
-The launcher reads `HA_URL` and `HA_MCP_TOKEN` or `HA_TOKEN` from the
-operator's local `.env`. Keep the credential local. Home Assistant enforces
-the credential's permissions independently of the launcher's read-only mode.
-In a fresh session, check `ha_get_state` with a known entity and verify
-that the client lists the read tools you need.
-
-## Contributing upstream
-
-Use [Home Assistant Agent Skills](https://github.com/homeassistant-ai/skills)
-for authoring and design. When a reproducible issue belongs in community
-HA-MCP, include the client and server versions, transport, expected behavior,
-and a small reproduction. See the [upstream contribution guide](https://github.com/homeassistant-ai/ha-mcp/blob/master/CONTRIBUTING.md).
+Older HA Operator checkouts included a sample launcher for an independently
+installed copy of HA-MCP 9.3.0. For new installs, use the
+[upstream installation guide](https://github.com/homeassistant-ai/ha-mcp).
+Upstream deprecated local stdio installation in
+[v9.4.0](https://github.com/homeassistant-ai/ha-mcp/releases/tag/v9.4.0).

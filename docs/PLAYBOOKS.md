@@ -65,6 +65,15 @@ Create an OpenSSH alias named `ha` for a host that can access `/config` and
 run the Supervisor CLI. Verify the host key and noninteractive SSH access.
 MCP uses this alias. The CLI can also accept an explicit host selector.
 
+In `~/.ssh/config`, set the hostname and username for your SSH endpoint.
+Set `Port` if your SSH service uses a port other than 22.
+
+```sshconfig
+Host ha
+    HostName homeassistant.local
+    User YOUR_SSH_USER
+```
+
 Use a dedicated private directory for `HA_CONFIG_MIRROR`. Review changes in
 your local tree and save a rollback copy before uploading. The preview
 below lists the local files and destination.

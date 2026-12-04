@@ -14,6 +14,12 @@
   `/api/mcp/assist`. The main endpoint can grant wider access based on its
   configuration. [Home Assistant MCP documentation](https://www.home-assistant.io/integrations/mcp_server/#configuration-options)
 
+When you enable Community HA-MCP's Read Only Mode, the server blocks write
+calls. Mixed tools may still appear for read operations. Give each client
+a dedicated credential with the minimum Home Assistant permissions it needs.
+Home Assistant applies the permissions of that credential's account.
+[HA-MCP read-only connections](https://github.com/homeassistant-ai/ha-mcp#read-only-http-connections)
+
 Older HA Operator checkouts included a sample launcher for an independently
 installed copy of HA-MCP 9.3.0. For new installs, use the
 [upstream installation guide](https://github.com/homeassistant-ai/ha-mcp).

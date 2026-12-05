@@ -128,6 +128,35 @@ def main():
                 refused = run({"result": "valid"}, [*upload, str(fixture_file), "--apply", "restart"], [], False)
                 assert list(refused) == ["restart"]
                 print("Validation smoke passed: valid, invalid, malformed, failed upload, dry run, and restart refusal")
+
+                def ping(settings):
+                    return subprocess.run(
+                        [str(binary), "api", "ping"], cwd=root, env=settings,
+                        capture_output=True, text=True, timeout=12,
+                    )
+
+                dotenv = root / ".env"
+                dotenv.write_text(
+                    f"HA_URL={env['HA_URL']}\nHA_TOKEN='offline-test'\n",
+                    encoding="utf-8-sig",
+                )
+                from_file = env.copy()
+                from_file.pop("HA_URL")
+                from_file.pop("HA_TOKEN")
+                success = ping(from_file)
+                assert success.returncode == 0, success.stderr
+                assert json.loads(success.stdout)["results"][0]["data"]["message"] == "API running."
+
+                missing_root = ping(from_file | {"HA_OPERATOR_ROOT": str(root / "missing")})
+                assert missing_root.returncode == 1, missing_root.stderr
+                assert "HA_OPERATOR_ROOT must point to an existing directory" in missing_root.stderr
+
+                dotenv.write_text("HA_TOKEN=\"\n", encoding="utf-8")
+                malformed = ping(from_file)
+                assert malformed.returncode == 1, malformed.stderr
+                assert "unterminated quoted value" in malformed.stderr
+                assert "panicked" not in malformed.stderr
+                print("Configuration smoke passed: Windows UTF-8 BOM, explicit root, and malformed quotes")
             finally:
                 server.shutdown()
                 worker.join()

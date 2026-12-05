@@ -15,10 +15,22 @@
   configuration. [Home Assistant MCP documentation](https://www.home-assistant.io/integrations/mcp_server/#configuration-options)
 
 When you enable Community HA-MCP's Read Only Mode, the server blocks write
-calls. Mixed tools may still appear for read operations. Give each client
-a dedicated credential with the minimum Home Assistant permissions it needs.
-Home Assistant applies the permissions of that credential's account.
+calls. Mixed tools may still appear for read operations. A dedicated token
+lets you revoke one client independently. Home Assistant applies the
+permissions of the account that issued the token, so two tokens from the
+same account have the same access.
 [HA-MCP read-only connections](https://github.com/homeassistant-ai/ha-mcp#read-only-http-connections)
+
+## Where the tools overlap
+
+For automation authoring, traces, and entity search, start with community
+HA-MCP. Both projects can inspect dashboards, query state and logs, and do
+some registry and integration work. HA Operator carries those calls so a
+workstation script can diagnose a deployment through the same binary. Both
+projects also cover configuration files. This project previews and
+transfers files from a local tree using OpenSSH. HA-MCP provides its own
+File & YAML tools through its optional Home Assistant integration.
+[HA-MCP File & YAML tools](https://github.com/homeassistant-ai/ha-mcp/blob/master/docs/beta.md)
 
 Older HA Operator checkouts included a sample launcher for an independently
 installed copy of HA-MCP 9.3.0. For new installs, use the

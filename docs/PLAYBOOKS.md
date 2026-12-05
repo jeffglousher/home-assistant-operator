@@ -50,6 +50,9 @@ own [setup documentation](COMMUNITY-MCP.md).
 
 - Test connectivity with `ha_api_ping` or the CLI command `api ping`.
   Confirm the binary path and `HA_OPERATOR_ROOT` if startup or auth fails.
+  An explicit config root must be an existing directory. The `.env` reader
+  supports UTF-8 with or without a byte-order mark and reports the line
+  number for an unterminated quoted value.
 - A mode error tells you which execution mode to select. A cap error
   means the operator's local `HA_MCP_MAX_MODE` is lower than that request.
 - Set `HA_OPERATOR_STATIC_CATALOG=1` and open a fresh session if your

@@ -80,7 +80,7 @@ fn env_flag_truthy(key: &str) -> bool {
 /// Parse `.env` without escape processing so `C:\Users\...` works.
 fn load_dotenv_simple(path: &Path) -> Result<()> {
     let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    for raw in text.lines() {
+    for (index, raw) in text.trim_start_matches('\u{feff}').lines().enumerate() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
@@ -92,11 +92,17 @@ fn load_dotenv_simple(path: &Path) -> Result<()> {
         if key.is_empty() {
             continue;
         }
-        let mut val = val.trim().to_string();
-        if (val.starts_with('"') && val.ends_with('"')) || (val.starts_with('\'') && val.ends_with('\''))
-        {
-            val = val[1..val.len() - 1].to_string();
+        let val = val.trim();
+        let line_number = index + 1;
+        if key.contains('\0') || val.contains('\0') {
+            bail!("{}:{line_number}: NUL byte in environment setting", path.display());
         }
+        let val = match val.as_bytes().first() {
+            Some(b'"') => val[1..].strip_suffix('"'),
+            Some(b'\'') => val[1..].strip_suffix('\''),
+            _ => Some(val),
+        }
+        .with_context(|| format!("{}:{line_number}: unterminated quoted value", path.display()))?;
         // Do not override process env already set by the operator/shell.
         if std::env::var_os(key).is_none() {
             std::env::set_var(key, val);
@@ -107,13 +113,13 @@ fn load_dotenv_simple(path: &Path) -> Result<()> {
 
 fn discover_repo_root() -> Result<PathBuf> {
     // Explicit override for MCP / agent launches (cwd may not be the repo).
-    if let Some(root) = std::env::var_os("HA_OPERATOR_ROOT")
-        .or_else(|| std::env::var_os("CURSOR_HA_ROOT"))
-        .or_else(|| std::env::var_os("HA_REPO_ROOT"))
-    {
-        let p = PathBuf::from(root);
-        if p.is_dir() {
-            return Ok(p);
+    for key in ["HA_OPERATOR_ROOT", "CURSOR_HA_ROOT", "HA_REPO_ROOT"] {
+        if let Some(root) = std::env::var_os(key) {
+            let path = PathBuf::from(root);
+            if !path.is_dir() {
+                bail!("{key} must point to an existing directory: {}", path.display());
+            }
+            return Ok(path);
         }
     }
     if let Ok(exe) = std::env::current_exe() {
